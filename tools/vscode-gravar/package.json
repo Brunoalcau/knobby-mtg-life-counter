@@ -1,0 +1,39 @@
+{
+  "name": "arrudeia-gravar",
+  "displayName": "Arrudeia Gravar",
+  "description": "Botão para gravar só o ArrudeiaOS na JC3636F118.",
+  "version": "0.0.2",
+  "publisher": "arrudeia",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "arrudeia.gravar",
+        "title": "Gravar na placa",
+        "icon": "$(zap)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "arrudeia.gravar",
+          "group": "navigation@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "arrudeia.gravar"
+        }
+      ]
+    }
+  }
+}

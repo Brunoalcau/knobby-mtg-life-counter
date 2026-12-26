@@ -1,0 +1,19 @@
+#pragma once
+
+#include <stdbool.h>
+
+/* Safe mode: after AR_HEALTH_CRASHES_MAX crashes in a row, the system starts
+ * without apps and without Wi-Fi, instead of restarting forever.
+ *
+ * A crash only counts if it comes before AR_HEALTH_STABLE_MS of use. Turning
+ * the device off and on is not a crash, so that is also how to leave. */
+#define AR_HEALTH_CRASHES_MAX 3
+#define AR_HEALTH_STABLE_MS 30000
+
+/* Call once, when storage is ready and before the apps are registered. */
+void ar_health_start(void);
+
+bool ar_health_safe_mode(void);
+
+/* Call from the UI loop. */
+void ar_health_process(void);

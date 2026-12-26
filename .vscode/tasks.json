@@ -1,0 +1,28 @@
+{
+    // Same actions as launch.json, for "Run Task" and Cmd+Shift+B.
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Gravar na placa",
+            "type": "shell",
+            "command": "scripts/deploy_board.sh",
+            "group": "build",
+            "presentation": { "reveal": "always", "focus": true, "panel": "dedicated", "clear": true },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Abrir simulador",
+            "type": "shell",
+            "command": "make os-sim",
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Rodar testes",
+            "type": "shell",
+            "command": "make os-test",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        }
+    ]
+}

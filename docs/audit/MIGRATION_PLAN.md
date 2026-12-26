@@ -1,0 +1,211 @@
+# Plano do ArrudeiaOS
+
+Versão 2, de 26/12/2026. Substitui a versão 1, que levava o contador de Magic para a placa antes da plataforma e não previa SDK nem app Demo.
+
+**ArrudeiaOS é uma plataforma genérica. Magic é um app, e só entra na fase 11, com aprovação explícita do dono.**
+
+As fases abaixo usam a numeração da especificação do dono.
+
+## Decisões tomadas pelo dono
+
+- O projeto é este repositório. As outras pastas são só consulta.
+- A plataforma vem primeiro; os apps vêm depois.
+- Executar o plano (26/12/2026), a partir da primeira entrega.
+- Home como a de um relógio: ícones redondos em colmeia, no lugar dos quadrantes (26/12/2026).
+- Continuar o plano (26/12/2026). O Wi-Fi básico da fase 7 foi adiantado.
+
+## Situação
+
+| Item | Situação |
+|---|---|
+| Fase 0: auditoria, hardware, inventário e plano | Feita; primeira medição na placa abaixo |
+| Backup da Flash | Feito e verificado, fora do repositório |
+| Correções no firmware S3 (R-01, R-06, R-09, R-18) | No código; falta testar em um S3 |
+| `idf/jc3636f118` | Protótipo do contador de Magic. Compila, não rodou na placa, **não será gravado como ArrudeiaOS** |
+| Primeira entrega (`firmware/`) | Pronta no simulador, com testes. Compila para a placa: 690.576 B, 98.848 B de RAM interna estática. Gravada na placa em 26/12/2026 e iniciou sem erros. **Falta o dono conferir imagem, toque e sentido do giro** |
+| Wi-Fi básico (parte da fase 7) | Ligar, procurar, conectar, lembrar e esquecer uma rede. Passa nos testes do simulador. Compila para a placa: 1.317.872 B. **Conectou na placa em 26/12/2026, mas às vezes precisa de várias tentativas** (ver Wi-Fi) |
+| Modo seguro (parte da fase 5) | No simulador, com testes; falta testar na placa |
+| Descanso da tela (parte da fase 6) | Passa nos testes do simulador. Gravado em 26/12/2026; falta conferir na placa |
+| Fases 1 a 10 | Iniciadas só no que as entregas acima usam |
+
+## O que acontece com o código atual
+
+| Código | Destino |
+|---|---|
+| `port_f118.c`, `port_metrics.c` | Base dos drivers e do diagnóstico em `firmware/boards/jc3636f118` |
+| Abertura e cores | Referência visual; o código foi escrito de novo. Os quadrantes saíram da plataforma |
+| `storage.c`, `hw.c`, `knob.c` | Referência; separar o que é genérico do que é Magic |
+| `game.c`, `ui_1p.c`, `ui_mp.c`, `ui_player_menu.c`, `damage_log.c`, `mana.c`, `game_mode.c`, `rename.c` | Guardados para a fase 11 |
+| `dice.c`, `timer.c` | Guardados; podem virar apps próprios |
+| `net_sync.h`, `arrudeia_net.cpp` | Referência para a fase 7; o broadcast aberto não será reaproveitado (R-04) |
+
+Nada é apagado. `arrudeia/` continua compilando como está.
+
+## Estrutura
+
+Pasta nova `firmware/`, ao lado de `arrudeia/`. Os componentes são criados quando a fase precisar deles, sem pastas vazias.
+
+```
+firmware/
+  main/                  inicialização
+  boards/jc3636f118/     tela, toque, encoder, brilho e métricas
+  components/
+    arrudeia_hal         o que uma placa precisa oferecer
+    arrudeia_core        eventos e gravação de ajustes
+    arrudeia_navigation  pilha de telas e gestos
+    arrudeia_ui          cores, fontes, componentes circulares
+    arrudeia_sdk         registro, contexto e ciclo de vida de apps
+    arrudeia_shell       abertura, Home em colmeia, Ajustes (Wi-Fi, Brilho, Descanso, Sistema)
+  apps/demo              app Demo
+  simulator/             simulador
+  tests/                 testes
+```
+
+Regras:
+- Apps usam só o `arrudeia_sdk`. Nunca drivers, LVGL de outro app ou serviços internos.
+- O sistema não conhece nenhum app pelo nome: a Home lista o que estiver registrado.
+- Nenhum termo de Magic (vida, mana, comandante) fora do app Magic.
+- Só a tarefa da UI chama LVGL. As outras enviam eventos por fila limitada.
+- Placa desconhecida gera erro claro, nunca um palpite.
+- Dado salvo tem versão de esquema.
+- Apps são compilados junto ao firmware. Não há isolamento de memória entre eles.
+
+## Primeira entrega
+
+Uma fatia fina das fases 1 a 5 e 9, para provar a arquitetura cedo:
+
+**abertura Arrudeia → Home → app Demo → voltar, e ajuste de brilho.** Roda no simulador e na placa.
+
+| Critério | Resultado |
+|---|---|
+| Demo abre e fecha 100 vezes sem queda de heap | Medido no simulador: 0 byte de diferença |
+| Segundo app aparece só com o registro | Passou, com um app que existe só nos testes |
+| Nenhum código de jogo em `firmware/` | Conferido por busca |
+| Dono aprova as telas | Aprovou a gravação; falta conferir na placa |
+| Boot < 3 s | Atingido na versão em colmeia: Home em 2,8 s (era 3,4 s) |
+| Encoder P95 < 30 ms | Atingido: até 11,5 ms |
+| Quadro P95 comparado a 16,7 ms | Quadrantes: até 16,3 ms. Colmeia: 17,8 ms no início, com só 10 quadros; falta medir em uso |
+
+### Medições na placa
+
+26/12/2026, JC3636F118, dois boots com uso leve (cerca de 80 s de log), QSPI a 50 MHz.
+
+| Medida | Resultado |
+|---|---|
+| Home pronta, pelo relógio do log | 3,4 s, incluindo o bootloader |
+| Home pronta, desde o início do app | 2,4 s, dos quais 1,6 s são a abertura |
+| Quadro, por período de 5 s | mediana de 1,6 a 10,0 ms; P95 de 3,7 a 16,3 ms; pior caso 16,6 ms |
+| Giro até a tela, por período de 5 s | mediana de 1,9 a 11,0 ms; P95 de 2,0 a 11,5 ms; pior caso 18,2 ms |
+| Eventos perdidos | 0 |
+| Memória interna livre | cerca de 350 KB; mínimo 313 KB |
+
+O giro não inclui o filtro de ruído do encoder, de cerca de 3 ms. Cada período tem poucas amostras, então o P95 é aproximado. Estes números são da primeira versão, com a Home em quadrantes.
+
+Versão em colmeia, gravada em 26/12/2026, com o teste completo da PSRAM desligado e a abertura encurtada. Medida em um único boot, com cerca de 20 s de log e sem uso do toque ou do encoder:
+
+| Medida | Resultado |
+|---|---|
+| Home pronta, pelo relógio do log | 2,8 s, incluindo o bootloader |
+| Home pronta, desde o início do app | 2,1 s |
+| Quadro, 10 amostras no início | mediana 7,1 ms; P95 e pior caso 17,8 ms |
+| Eventos perdidos | 0 |
+| Memória interna livre | cerca de 350 KB; mínimo 315 KB |
+
+**Falta medir** nesta versão: giro até a tela, quadro em uso e quadro com muitos ícones.
+
+## Fases
+
+| Fase | Entrega | Critério de aceite |
+|---|---|---|
+| 1. Hardware | HAL e suporte à JC3636F118: tela, toque, encoder, brilho | Cada item testado na placa; vibração só se o motor existir |
+| 2. Gráficos | Renderização parcial, DMA, buffers comparados | Tabela com mediana, P95 e P99 na placa |
+| 3. Core | Ciclo de vida, eventos, estado, memória, tarefas | Testes na CI; evento crítico nunca some em silêncio |
+| 4. UI | Tokens, componentes circulares, navegação | Dono aprova; abrir e voltar sem vazamento |
+| 5. Shell | Abertura, Home, ajustes, Safe Mode | Home não espera Wi-Fi nem Bluetooth |
+| 6. Serviços | Storage, energia, segurança, diagnóstico | Desligar durante a gravação não corrompe ajustes |
+| 7. Connect | ESP-NOW, Wi-Fi, BLE, pareamento, sessões | Pacote falso ou repetido é rejeitado |
+| 8. OTA | Atualização A/B assinada, com rollback | Atualização interrompida se recupera |
+| 9. SDK | API completa e documentada; Demo como referência | App novo criado só com a documentação |
+| 10. Validação | Testes, estresse, segurança, documentação | 24 h sem reinício nem queda de heap |
+| **11. Magic** | Contador como app sobre o SDK | **Só após aprovação explícita da fundação** |
+| 12. Futuro | Outros apps, celular, loja | Fora do escopo atual |
+
+O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O backup da Flash permite voltar ao firmware atual da placa.
+
+## Decisões pendentes
+
+| # | Decisão | Recomendação | Quando |
+|---|---|---|---|
+| D0 | Aprovar as telas da primeira entrega na placa | - | Antes de continuar as fases |
+| D1 | Base técnica no S31 | ESP-IDF 6.1.1 + LVGL 9.6.1 | Confirmar com as medições da placa |
+| D2 | Qual visual preservar | O deste repositório | Na aprovação das telas |
+| D3 | Licença: GPL-3.0 ou código próprio | `firmware/` foi escrito sem copiar `arrudeia/`, então as duas opções continuam possíveis | Antes de distribuir ou de copiar código |
+| D4 | Manter K518 e K718 (S3) | Congelar em `arrudeia/` | Até a fase 1 |
+
+## Wi-Fi
+
+- Começa desligado. Se ficar ligado, volta sozinho depois da Home, sem atrasar o boot.
+- A senha é digitada no aparelho. Não há rede aberta de configuração nem página web.
+- A rede é lembrada ao tocar em Conectar, para não redigitar a senha a cada falha. Nome e senha ficam só no aparelho e fora dos logs.
+- Uma rede protegida nunca é trocada por outra aberta de mesmo nome.
+- **Pendente:** a senha fica na Flash sem cifra. Cifrar exige Flash Encryption ou chave em eFuse, e as duas dependem de autorização do dono. Resolver antes de vender.
+- **Medido na placa em 26/12/2026** (6 min de log, rádio ligado): sem reinício e sem eventos perdidos. Memória interna livre de cerca de 240 KB (era 350 KB), mínimo de 187 KB. Ao digitar a senha, giro até a tela com P95 de até 20,5 ms e quadro com P95 de 15,0 ms. Houve um giro isolado de 315 ms e um quadro de 39 ms, sem causa identificada.
+- **Conecta na placa, mas de forma intermitente** (26/12/2026, uma rede WPA2 no canal 9, sinal de -33 a -43 dBm). Houve 14 falhas seguidas em 10 minutos. Depois, em 5 inicializações, 4 conectaram com 1 a 3 tentativas (de 12 a 35 s desde o boot) e a última falhou nas 4 tentativas do primeiro minuto. As duas conexões mais rápidas foram com o sinal mais fraco, de -43 dBm; são poucos dados para concluir.
+  - Motivos vistos: 2 (sem resposta à autenticação), 4 (sem resposta à associação) e 15 (senha não confirmada a tempo). Em WPA2, 2 e 4 vêm antes de a senha ser conferida.
+  - Trocar potência (20 ou 11 dBm) e modo (com ou sem 802.11ax) não explicou as falhas: três das quatro combinações conectaram ao menos uma vez e todas falharam em outras. O teste foi retirado.
+  - Depois de uma falha, o driver pode ficar em "conectando" e recusar tudo. Por isso cada nova tentativa reinicia o rádio.
+  - **Causa não identificada.** O dono relatou que melhora a 2 ou 3 metros do roteador, mas uma inicialização com sinal de -44 a -48 dBm falhou 5 vezes seguidas (motivo 2). Só a distância não explica.
+  - A testar: outro roteador ou o celular (separa roteador de placa) e calibração completa do rádio.
+- **A investigar:** com o Wi-Fi ligado, uma sessão teve quadros de 22 a 41 ms e picos de giro até a tela de 408 e 441 ms.
+
+## Modo seguro
+
+- Depois de 3 travamentos seguidos, cada um com menos de 30 s de uso, o sistema inicia sem apps e sem ligar o Wi-Fi. A Home mostra "Modo seguro" e só os Ajustes.
+- Contam como travamento: erro fatal, tela congelada por 5 s e queda de tensão. Desligar e ligar não conta, e é também como sair.
+- Testado no simulador. **Falta provocar travamentos na placa.**
+
+## Descanso da tela
+
+- Sem toque nem giro, a tela escurece 10 s antes e apaga no tempo escolhido: 30 s, 1 min (padrão), 5 min ou nunca.
+- Com a tela apagada, o primeiro toque ou giro só acende. Apps e Wi-Fi continuam funcionando.
+- Só a luz de fundo é desligada. O processador e o painel continuam ligados: reduzir o consumo deles depende de medir a corrente na placa.
+- Um app ainda não pode pedir para manter a tela acesa. Avaliar no SDK (fase 9).
+
+## Connect e LGPD
+
+- Nome é opcional; o padrão é "Jogador 1".
+- Pareamento por código e mensagens autenticadas com recursos do ESP-IDF, sem criptografia própria.
+- Contador contra repetição, por sessão.
+- Nomes fora dos logs e apagados ao encerrar a sessão.
+- Aviso curto na primeira ativação.
+
+O broadcast do ESP-NOW não é cifrado pelo rádio. A proteção precisa estar no conteúdo da mensagem.
+
+## Testes
+
+| Nível | O que cobre | Onde |
+|---|---|---|
+| Unidade | Eventos, estado, navegação, ciclo de vida, storage, protocolo | CI, no computador |
+| Imagem | Telas do simulador contra referência | CI |
+| Binário | Conflito de I2C e limite de tamanho | CI |
+| Placa | Boot, tela, toque, encoder, gravação | Manual, depois automatizado |
+| Estresse | Giro rápido, queda de energia, 24 h ligado | Placa |
+
+Compilar não é critério de conclusão. R-01 é o exemplo.
+
+## Riscos
+
+| Risco | Prob. | Impacto | Resposta |
+|---|---|---|---|
+| Magic voltar a guiar a arquitetura | Média | Alto | Regras acima, conferidas em cada PR |
+| Fundação crescer sem nada utilizável | Média | Alto | Primeira entrega pequena e testável |
+| Licença incompatível com a venda | Média | Alto | Decidir D3 antes de copiar código |
+| Port antigo sem commit em `~/project/knobby-mtg-life-counter` | Média | Alto | Commit pelo dono; o backup guarda só o binário |
+| S31 rev v0.0 e suporte recente no IDF | Média | Alto | Fixar versão e ler a errata |
+| Otimizar sem medir | Média | Médio | Fase 2 começa pela medição |
+
+## Informação que falta
+
+- Esquema elétrico da placa e pino do clique do knob, se existir.
+- Se haverá venda e com qual modelo de licença.
+- Quantos aparelhos existem para testar a conexão.

@@ -1,0 +1,27 @@
+{
+    // Buttons of the Run and Debug panel. F5 repeats the selected one.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Gravar na placa",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "scripts/deploy_board.sh",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "name": "Abrir simulador",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "make os-sim",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "name": "Rodar testes",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "make os-test",
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}

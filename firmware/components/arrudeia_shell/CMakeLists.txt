@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS
+        "ar_shell.c"
+        "shell_boot.c"
+        "shell_home.c"
+        "shell_settings.c"
+        "shell_brightness.c"
+        "shell_rest.c"
+        "shell_system.c"
+        "shell_wifi.c"
+        "shell_networks.c"
+        "shell_password.c"
+    INCLUDE_DIRS "include"
+    REQUIRES
+        lvgl
+        arrudeia_hal
+        arrudeia_core
+        arrudeia_navigation
+        arrudeia_ui
+        arrudeia_sdk)
