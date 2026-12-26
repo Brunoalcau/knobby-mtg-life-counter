@@ -12,7 +12,11 @@ static const setting_t settings[] = {
     {"Wi-Fi", AR_ICON_WIFI, AR_COLOR_BLUE, &shell_wifi_screen},
     {"Brilho", AR_ICON_SUN, AR_COLOR_ORANGE, &shell_brightness_screen},
     {"Descanso", AR_ICON_MOON, AR_COLOR_PURPLE, &shell_rest_screen},
+    {"Som", AR_ICON_SOUND, AR_COLOR_GREEN, &shell_sound_screen},
+    {"Bluetooth", AR_ICON_BLUETOOTH, AR_COLOR_BLUE, &shell_bluetooth_screen},
     {"Sistema", AR_ICON_INFO, AR_COLOR_MUTED, &shell_system_screen},
+    {"Recursos", AR_ICON_BOLT, AR_COLOR_YELLOW, &shell_parts_screen},
+    {"Diagnóstico", AR_ICON_LIST, AR_COLOR_GREEN, &shell_diagnostics_screen},
 };
 #define SETTING_COUNT (sizeof(settings) / sizeof(settings[0]))
 

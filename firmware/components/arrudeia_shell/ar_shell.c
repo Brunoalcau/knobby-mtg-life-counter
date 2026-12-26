@@ -11,6 +11,7 @@ void ar_shell_start(void)
 {
     shell_brightness_restore();
     shell_rest_restore();
+    shell_sound_restore();
     ar_nav_push(&shell_boot_screen, NULL);
     ar_nav_process();
 }
@@ -40,7 +41,10 @@ uint32_t ar_shell_step(void)
         /* From here on, swiping down opens the quick setting. */
         ar_nav_on_swipe_down(shell_brightness_open);
         /* Only now, so the radio never delays the Home. */
-        if (!ar_health_safe_mode()) shell_wifi_restore();
+        if (!ar_health_safe_mode()) {
+            shell_wifi_restore();
+            shell_bluetooth_restore();
+        }
     }
     uint32_t idle_ms = lv_timer_handler();
     if (ready) shell_rest_process();

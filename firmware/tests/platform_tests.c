@@ -3,6 +3,7 @@
 #include "sim_board.h"
 
 #include "app_demo.h"
+#include "app_media.h"
 #include "ar_app.h"
 #include "ar_event.h"
 #include "ar_health.h"
@@ -15,6 +16,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
@@ -59,6 +63,7 @@ static bool probe_create(ar_app_context_t *app)
     ar_ui_back_button(ar_app_root(app));
     /* No storage permission in the manifest. */
     CHECK(!ar_app_save(app, "x", 1));
+    CHECK(!ar_app_media(app, AR_APP_MEDIA_PLAY));
     CHECK(ar_app_load(app, "x", 42) == 42);
     for (int i = 0; i < AR_APP_TIMERS_MAX; i++) CHECK(ar_app_every(app, 100, probe_tick));
     CHECK(!ar_app_every(app, 100, probe_tick));
@@ -127,6 +132,23 @@ static void swipe(int from_x, int from_y, int to_x, int to_y)
     run_for(60);
 }
 
+static void hold(int x, int y, uint32_t duration_ms)
+{
+    sim_pointer = (sim_pointer_t){x, y, true};
+    run_for(duration_ms);
+}
+
+static void drag(int from_x, int from_y, int to_x, int to_y)
+{
+    hold(from_x, from_y, 500);
+    for (int i = 1; i <= 8; i++) {
+        sim_pointer = (sim_pointer_t){from_x + (to_x - from_x) * i / 8, from_y + (to_y - from_y) * i / 8, true};
+        run_for(20);
+    }
+    sim_pointer.pressed = false;
+    run_for(60);
+}
+
 static void turn(int detents)
 {
     ar_event_post(AR_EVENT_KNOB, detents);
@@ -138,6 +160,16 @@ static bool at(const char *name)
     return strcmp(ar_nav_current()->name, name) == 0;
 }
 
+static void item_center(int index, int *x, int *y)
+{
+    lv_area_t area;
+    CHECK(at("home"));
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_get_coords(lv_obj_get_child(lv_screen_active(), index), &area);
+    *x = (area.x1 + area.x2) / 2;
+    *y = (area.y1 + area.y2) / 2;
+}
+
 static void tap_back(void) { tap(180, 308); }
 
 /* Home order: Demo, probe, broken, then Ajustes. */
@@ -145,10 +177,10 @@ enum { ITEM_DEMO, ITEM_PROBE, ITEM_BROKEN, ITEM_SETTINGS, ITEM_COUNT };
 
 static void tap_item(int index)
 {
-    lv_area_t area;
-    CHECK(at("home"));
-    lv_obj_get_coords(lv_obj_get_child(lv_screen_active(), index), &area);
-    tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
+    int x;
+    int y;
+    item_center(index, &x, &y);
+    tap(x, y);
 }
 
 static lv_obj_t *find_label(lv_obj_t *parent, const char *text)
@@ -210,6 +242,9 @@ static void test_registry(void)
     bad = probe;
     bad.create = NULL;
     CHECK(!ar_app_register(&bad));
+    bad = probe;
+    bad.manifest.hardware = AR_HARDWARE_SD_CARD << 1;
+    CHECK(!ar_app_register(&bad));
     /* The only step needed for a new app. */
     CHECK(ar_app_register(&probe));
     CHECK(ar_app_register(&broken));
@@ -218,7 +253,7 @@ static void test_registry(void)
 
 static void crash_and_start(bool crashed)
 {
-    sim_crashed = crashed;
+    sim_restart = crashed ? AR_RESTART_FROZEN : AR_RESTART_NORMAL;
     ar_health_start();
 }
 
@@ -252,6 +287,18 @@ static void test_safe_mode(void)
     crash_and_start(false);
 }
 
+static void test_new_version_must_prove_itself(void)
+{
+    sim_version_on_trial = true;
+    crash_and_start(false);
+    sim_now_ms += AR_HEALTH_STABLE_MS - 1;
+    ar_health_process();
+    CHECK(sim_version_on_trial);
+    sim_now_ms += 1;
+    ar_health_process();
+    CHECK(!sim_version_on_trial);
+}
+
 static void test_boot_reaches_home(void)
 {
     ar_shell_start();
@@ -267,6 +314,8 @@ static void test_boot_reaches_home(void)
     CHECK(ar_nav_depth() == 1);
     swipe(80, 180, 280, 180);
     CHECK(at("home"));
+    swipe(280, 180, 80, 180);
+    CHECK(at("home"));
 }
 
 static void test_home_knob_opens(void)
@@ -278,6 +327,7 @@ static void test_home_knob_opens(void)
     tap_name();
     CHECK(at("settings"));
     turn(100);
+    run_for(500);
     tap_text("Sistema");
     CHECK(at("system"));
     run_for(1500);
@@ -291,6 +341,117 @@ static void test_home_knob_opens(void)
     turn(1);
     run_for(3200);
     tap_name();
+    CHECK(at("home"));
+}
+
+static void test_home_icons_can_move(void)
+{
+    int demo_x;
+    int demo_y;
+    int settings_x;
+    int settings_y;
+    int start_x;
+    int start_y;
+    int32_t saved[AR_HONEYCOMB_MAX];
+
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    item_center(ITEM_SETTINGS, &settings_x, &settings_y);
+    start_x = demo_x;
+    start_y = demo_y;
+    hold(demo_x, demo_y, 500);
+    sim_pointer.pressed = false;
+    run_for(40);
+    CHECK(sees("Pronto"));
+    {
+        lv_obj_t *icon = lv_obj_get_child(lv_screen_active(), ITEM_SETTINGS);
+        int32_t angle = lv_obj_get_style_transform_rotation(icon, 0);
+        int32_t shift = lv_obj_get_style_translate_x(icon, 0);
+        run_for(80);
+        CHECK(lv_obj_get_style_transform_rotation(icon, 0) == angle);
+        CHECK(lv_obj_get_style_translate_x(icon, 0) == shift);
+    }
+    tap_text("Pronto");
+    CHECK(lv_obj_get_style_transform_rotation(lv_obj_get_child(lv_screen_active(), ITEM_SETTINGS), 0) == 0);
+
+    /* Dragging one icon, without holding first, moves only that icon. */
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    item_center(ITEM_SETTINGS, &settings_x, &settings_y);
+    swipe(demo_x, demo_y, settings_x, settings_y);
+    CHECK(at("home"));
+    CHECK(sees("Pronto"));
+    tap_text("Pronto");
+    {
+        int moved_x;
+        int moved_y;
+        item_center(ITEM_DEMO, &moved_x, &moved_y);
+        CHECK(moved_x == settings_x && moved_y == settings_y);
+        item_center(ITEM_SETTINGS, &moved_x, &moved_y);
+        CHECK(moved_x == demo_x && moved_y == demo_y);
+    }
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    item_center(ITEM_SETTINGS, &settings_x, &settings_y);
+    drag(demo_x, demo_y, settings_x, settings_y);
+    tap_text("Pronto");
+
+    /* Hold again and drag Demo onto the settings slot. */
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    item_center(ITEM_SETTINGS, &settings_x, &settings_y);
+    drag(demo_x, demo_y, settings_x, settings_y);
+    CHECK(at("home"));
+    CHECK(sees("Pronto"));
+    tap_text("Pronto");
+    CHECK(!sees("Pronto"));
+    {
+        int moved_x;
+        int moved_y;
+        item_center(ITEM_DEMO, &moved_x, &moved_y);
+        CHECK(moved_x == settings_x && moved_y == settings_y);
+    }
+    tap_item(ITEM_DEMO);
+    CHECK(at("app"));
+    tap_back();
+    CHECK(at("home"));
+
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    CHECK(ar_hal_store_read_data("home", "order", saved, sizeof(saved)) == ITEM_COUNT * sizeof(saved[0]));
+
+    /* Put Demo back so later tests still see the original Home. */
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    item_center(ITEM_SETTINGS, &settings_x, &settings_y);
+    drag(demo_x, demo_y, settings_x, settings_y);
+    tap_text("Pronto");
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    CHECK(demo_x == start_x && demo_y == start_y);
+}
+
+static void test_home_can_be_panned(void)
+{
+    int demo_x;
+    int demo_y;
+    int moved_x;
+    int moved_y;
+    int size_before;
+    int size_after;
+
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    size_before = lv_obj_get_width(lv_obj_get_child(lv_screen_active(), ITEM_DEMO));
+    /* Empty space, so the whole honeycomb moves. */
+    swipe(40, 180, 90, 140);
+    CHECK(at("home"));
+    CHECK(!sees("Pronto"));
+    item_center(ITEM_DEMO, &moved_x, &moved_y);
+    CHECK(moved_x > demo_x + 20);
+    CHECK(moved_y < demo_y - 15);
+    size_after = lv_obj_get_width(lv_obj_get_child(lv_screen_active(), ITEM_DEMO));
+    CHECK(size_after != size_before);
+    swipe(90, 140, 40, 180);
+    item_center(ITEM_DEMO, &demo_x, &demo_y);
+    CHECK(LV_ABS(demo_x - (moved_x - 50)) <= 4);
+    CHECK(LV_ABS(demo_y - (moved_y + 40)) <= 4);
+
+    swipe(180, 20, 180, 120);
+    CHECK(at("brightness"));
+    swipe(80, 180, 280, 180);
     CHECK(at("home"));
 }
 
@@ -370,6 +531,294 @@ static void test_failed_app_is_contained(void)
     CHECK(at("home"));
 }
 
+static void test_app_says_what_is_missing(void)
+{
+    static ar_app_t picky;
+
+    picky = probe;
+    picky.manifest.hardware = AR_HARDWARE_KNOB | AR_HARDWARE_BLUETOOTH;
+    CHECK(ar_app_has(AR_HARDWARE_KNOB) && ar_app_has(0));
+    CHECK(!ar_app_has(AR_HARDWARE_KNOB | AR_HARDWARE_HAPTICS));
+    CHECK(!ar_app_has(AR_HARDWARE_SD_CARD << 1));
+
+    /* Not good enough yet, or broken, is as good as absent. */
+    for (int state = AR_PART_ABSENT; state <= AR_PART_FAILED; state++) {
+        sim_parts[AR_PART_BLUETOOTH] = (ar_part_state_t)state;
+        calls[0] = '\0';
+        CHECK(ar_app_open(&picky));
+        run_for(300);
+        turn(1);
+        CHECK(sees("Este app precisa de:\nBluetooth") == (state != AR_PART_READY));
+        tap_back();
+        CHECK(at("home"));
+        CHECK(strcmp(calls, state == AR_PART_READY ? "cspxd" : "") == 0);
+    }
+    sim_parts[AR_PART_BLUETOOTH] = AR_PART_READY;
+
+    int x;
+    int y;
+    int z;
+    CHECK(ar_app_motion(&x, &y, &z) && z == 1000);
+    sim_parts[AR_PART_MOTION] = AR_PART_FAILED;
+    CHECK(!ar_app_motion(&x, &y, &z));
+    sim_parts[AR_PART_MOTION] = AR_PART_READY;
+    sim_sounds = 0;
+    ar_app_sound(440, 100);
+    CHECK(sim_sounds == 1);
+}
+
+static void test_parts_screen(void)
+{
+    tap_item(ITEM_SETTINGS);
+    turn(100);
+    run_for(500);
+    tap_text("Recursos");
+    CHECK(at("parts") && sees("Vibração") && sees("não tem") && sees("parcial") && !sees("falhou"));
+    /* Also reachable without a knob. */
+    lv_obj_t *last = find_label(lv_screen_active(), "Cartão SD");
+    lv_area_t before;
+    lv_area_t after;
+    lv_obj_get_coords(last, &before);
+    swipe(180, 240, 180, 120);
+    run_for(500);
+    lv_obj_get_coords(last, &after);
+    CHECK(at("parts") && after.y1 < before.y1 - 60);
+    /* A part that fails while the screen is open shows up. */
+    sim_parts[AR_PART_WIFI] = AR_PART_FAILED;
+    run_for(1100);
+    CHECK(sees("falhou"));
+    sim_parts[AR_PART_WIFI] = AR_PART_READY;
+    turn(100);
+    run_for(500);
+    leave_setting();
+}
+
+static void open_part(const char *name, int rows_down)
+{
+    tap_item(ITEM_SETTINGS);
+    turn(100);
+    run_for(500);
+    tap_text("Recursos");
+    turn(rows_down + 1);
+    run_for(500);
+    tap_text(name);
+}
+
+static void leave_part(void)
+{
+    tap_back();
+    CHECK(at("parts"));
+    leave_setting();
+}
+
+static void test_each_part_can_be_tried(void)
+{
+    int32_t saved = 0;
+
+    open_part("Som", AR_PART_SPEAKER);
+    CHECK(at("sound") && sim_volume == 60);
+    turn(-2);
+    CHECK(sim_volume == 50);
+    sim_sounds = 0;
+    tap_text("Testar");
+    CHECK(sim_sounds > 0);
+    turn(-100);
+    CHECK(sim_volume == 0 && sees("Mudo"));
+    turn(8);
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    CHECK(ar_hal_store_read("system", "volume", &saved) && saved == 40);
+    leave_part();
+
+    sim_parts[AR_PART_HAPTICS] = AR_PART_READY;
+    open_part("Vibração", AR_PART_HAPTICS);
+    CHECK(at("vibration"));
+    turn(1);
+    tap_text("Testar");
+    CHECK(sim_vibrations[AR_VIBRATION_TICK] == 1 && sim_vibrations[AR_VIBRATION_LONG] == 1);
+    sim_parts[AR_PART_HAPTICS] = AR_PART_ABSENT;
+    leave_part();
+
+    open_part("Cartão SD", AR_PART_SD_CARD);
+    CHECK(at("card") && sees("Não verificado"));
+    tap_text("Verificar");
+    CHECK(sees("Verificando..."));
+    run_for(1000);
+    CHECK(sees("Cartão pronto"));
+    sim_card = AR_CARD_NONE;
+    tap_text("Verificar");
+    run_for(1000);
+    CHECK(sees("Nenhum cartão"));
+    leave_part();
+
+    open_part("Bateria", AR_PART_BATTERY);
+    CHECK(at("battery") && sees("No cabo") && !sees("5,45 V"));
+    sim_cable = false;
+    run_for(1100);
+    CHECK(sees("3,92 V") && !sees("No cabo"));
+    sim_cable = true;
+    leave_part();
+
+    open_part("Bluetooth", AR_PART_BLUETOOTH);
+    CHECK(at("bluetooth") && sees("Desligado"));
+    tap_text("Ligar");
+    CHECK(sees("Ligando...") && !sees("Ligar"));
+    run_for(1000);
+    CHECK(sees("Pronto para parear") && !sees("Esquecer"));
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    CHECK(ar_hal_store_read("system", "bluetooth", &saved) && saved == 1);
+    tap_text("Desligar");
+    run_for(1000);
+    CHECK(sees("Desligado"));
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    CHECK(ar_hal_store_read("system", "bluetooth", &saved) && saved == 0);
+    leave_part();
+}
+
+/* Nobody gets in without the person looking at the code. */
+static void test_pairing_needs_the_person(void)
+{
+    open_part("Bluetooth", AR_PART_BLUETOOTH);
+    tap_text("Ligar");
+    run_for(1000);
+
+    sim_pair_request(7042);
+    run_for(300);
+    CHECK(sees("007 042") && sees("Sim") && !sees("Desligar"));
+    tap_text("Não");
+    run_for(300);
+    CHECK(sees("Pronto para parear") && ar_hal_bluetooth_paired() == 0);
+
+    /* Leaving refuses, and nothing can ask while the screen is closed. */
+    sim_pair_request(123456);
+    run_for(300);
+    CHECK(sees("123 456"));
+    tap_back();
+    CHECK(at("parts") && ar_hal_bluetooth() == AR_BLUETOOTH_VISIBLE);
+    sim_pair_request(123456);
+    CHECK(ar_hal_bluetooth() == AR_BLUETOOTH_VISIBLE);
+
+    tap_text("Bluetooth");
+    sim_pair_request(123456);
+    run_for(300);
+    swipe(180, 20, 180, 120);
+    CHECK(at("brightness") && ar_hal_bluetooth() == AR_BLUETOOTH_VISIBLE);
+    tap_back();
+    sim_pair_request(123456);
+    run_for(300);
+    tap_text("Sim");
+    run_for(300);
+    CHECK(sees("Conectado") && sees("Esquecer"));
+    leave_part();
+}
+
+static void test_media_app(void)
+{
+    CHECK(ar_app_open(&app_media));
+    run_for(300);
+    CHECK(sees("Gire para o volume"));
+    turn(3);
+    CHECK(sim_media_presses[AR_MEDIA_VOLUME_UP] == 3 && sees("Volume +"));
+    turn(-2);
+    CHECK(sim_media_presses[AR_MEDIA_VOLUME_DOWN] == 2 && sees("Volume -"));
+    tap(180, 162);
+    CHECK(sim_media_presses[AR_MEDIA_PLAY] == 1);
+    tap(292, 162);
+    CHECK(sim_media_presses[AR_MEDIA_NEXT] == 1);
+    tap(68, 162);
+    CHECK(sim_media_presses[AR_MEDIA_PREVIOUS] == 1);
+    run_for(1500);
+    CHECK(sees("Gire para o volume"));
+
+    sim_bluetooth_drop();
+    run_for(400);
+    CHECK(sees("Nada conectado"));
+    turn(1);
+    CHECK(sim_media_presses[AR_MEDIA_VOLUME_UP] == 3);
+    tap_back();
+
+    open_part("Bluetooth", AR_PART_BLUETOOTH);
+    tap_text("Esquecer");
+    run_for(1000);
+    CHECK(ar_hal_bluetooth_paired() == 0 && !sees("Esquecer"));
+    tap_text("Desligar");
+    run_for(1000);
+    leave_part();
+}
+
+/* It listens only while the display says so. */
+static void test_microphone_never_stays_on(void)
+{
+    CHECK(!sim_microphone);
+    open_part("Microfone", AR_PART_MICROPHONE);
+    CHECK(at("microphone") && !sim_microphone);
+    tap_text("Ligar");
+    CHECK(sim_microphone && sees("Microfone ligado"));
+    run_for(55000);
+    CHECK(sim_microphone && sim_brightness > 20);
+    run_for(6000);
+    CHECK(!sim_microphone && sees("Microfone desligado"));
+
+    tap_text("Ligar");
+    swipe(180, 20, 180, 120);
+    CHECK(at("brightness") && !sim_microphone);
+    tap_back();
+    CHECK(at("microphone") && !sim_microphone && sees("Microfone desligado"));
+
+    tap_text("Ligar");
+    CHECK(sim_microphone);
+    tap_back();
+    CHECK(at("parts") && !sim_microphone);
+    leave_setting();
+}
+
+static void test_picking_up_wakes(void)
+{
+    int32_t saved = 0;
+    int bright = sim_brightness;
+
+    /* Off by default. */
+    run_for(61000);
+    CHECK(sim_brightness == 0);
+    sim_motion = (ar_motion_t){700, 0, 700};
+    run_for(1000);
+    CHECK(sim_brightness == 0);
+    turn(1);
+    sim_motion = (ar_motion_t){0, 0, 1000};
+
+    open_part("Movimento", AR_PART_MOTION);
+    CHECK(at("motion"));
+    tap_text("Acender ao pegar: não");
+    CHECK(sees("Acender ao pegar: sim"));
+    leave_part();
+    CHECK(ar_storage_get("system", "wake_move", 0) == 1);
+
+    run_for(61000);
+    CHECK(sim_brightness == 0);
+    /* A knock, then a small tilt: neither is a hand. */
+    sim_motion = (ar_motion_t){900, 0, 900};
+    run_for(100);
+    sim_motion = (ar_motion_t){200, 0, 980};
+    run_for(2000);
+    CHECK(sim_brightness == 0);
+    sim_motion = (ar_motion_t){0, 600, 800};
+    run_for(300);
+    CHECK(sim_brightness == bright);
+    /* Held the same way, it still goes off. */
+    run_for(61000);
+    CHECK(sim_brightness == 0);
+    /* Upside down. */
+    sim_motion = (ar_motion_t){0, -600, -800};
+    run_for(300);
+    CHECK(sim_brightness == bright);
+
+    open_part("Movimento", AR_PART_MOTION);
+    tap_text("Acender ao pegar: sim");
+    leave_part();
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    CHECK(ar_hal_store_read("system", "wake_move", &saved) && saved == 0);
+    sim_motion = (ar_motion_t){0, 0, 1000};
+}
+
 static void test_brightness_is_saved_once(void)
 {
     int32_t saved = 0;
@@ -446,6 +895,20 @@ static void test_failed_write_is_retried(void)
     run_for(AR_STORAGE_DELAY_MS + 100);
     CHECK(ar_hal_store_read("test", "value", &saved) && saved == 9);
     CHECK(!ar_storage_set("a name that is too long", "value", 1));
+
+    /* Data waits its turn like a number, and is written only when it changed. */
+    uint8_t data[AR_STORAGE_DATA_MAX + 1] = {1, 2, 3};
+    uint8_t read[AR_STORAGE_DATA_MAX] = {0};
+    CHECK(!ar_storage_set_data("test", "data", data, sizeof(data)));
+    CHECK(!ar_storage_set_data("test", "data", data, 0));
+    CHECK(ar_storage_get_data("test", "data", read, sizeof(read)) == 0);
+    sim_store_writes = 0;
+    CHECK(ar_storage_set_data("test", "data", data, 3));
+    CHECK(ar_storage_get_data("test", "data", read, sizeof(read)) == 3 && read[2] == 3);
+    CHECK(ar_storage_get_data("test", "data", read, 2) == 0);
+    CHECK(sim_store_writes == 0 && ar_storage_commit() && sim_store_writes == 1);
+    CHECK(ar_storage_get_data("test", "data", read, sizeof(read)) == 3 && memcmp(read, data, 3) == 0);
+    CHECK(ar_storage_set_data("test", "data", data, 3) && ar_storage_commit() && sim_store_writes == 1);
 }
 
 static void test_events(void)
@@ -602,6 +1065,21 @@ static void test_wifi(void)
     leave_setting();
 }
 
+static void test_diagnostics(void)
+{
+    ar_wifi_report_t wifi;
+
+    ar_hal_wifi_report(&wifi);
+    CHECK(wifi.attempts > wifi.connections && wifi.connections > 0);
+    tap_item(ITEM_SETTINGS);
+    turn(100);
+    run_for(500);
+    tap_text("Diagnóstico");
+    CHECK(at("diagnostics"));
+    run_for(1500);
+    leave_setting();
+}
+
 static void open_and_close_demo(void)
 {
     tap_item(ITEM_DEMO);
@@ -642,21 +1120,139 @@ static void test_demo_100_times(void)
     CHECK(position == 106 % 12);
 }
 
+/* ---------- power cuts ---------- */
+
+typedef struct {
+    int brightness;
+    int x[ITEM_COUNT];
+    int y[ITEM_COUNT];
+} settings_seen_t;
+
+static struct shared {
+    sim_store_t store;
+    settings_seen_t seen;
+    bool finished;
+} *shared;
+
+/* Runs in a new process, which is what turning the device on means here. */
+static void turn_on_and(void (*act)(void), int cut_after)
+{
+    int status = 0;
+    fflush(stdout);
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (child == 0) {
+        sim_store_cut_after = cut_after;
+        sim_board_start();
+        CHECK(ar_app_register(&app_demo) && ar_app_register(&probe) && ar_app_register(&broken));
+        crash_and_start(false);
+        ar_shell_start();
+        run_for(3000);
+        act();
+        _exit(0);
+    }
+    CHECK(waitpid(child, &status, 0) == child);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static void look_at_settings(void)
+{
+    shared->seen.brightness = sim_brightness;
+    for (int i = 0; i < ITEM_COUNT; i++) item_center(i, &shared->seen.x[i], &shared->seen.y[i]);
+}
+
+static void change_settings(void)
+{
+    int from_x;
+    int from_y;
+    int to_x;
+    int to_y;
+
+    swipe(180, 20, 180, 120);
+    CHECK(at("brightness"));
+    turn(3);
+    swipe(80, 180, 280, 180);
+    item_center(ITEM_DEMO, &from_x, &from_y);
+    /* Not the last icon: a half-saved swap with it happens to look right. */
+    item_center(ITEM_PROBE, &to_x, &to_y);
+    drag(from_x, from_y, to_x, to_y);
+    tap_text("Pronto");
+    run_for(AR_STORAGE_DELAY_MS + 100);
+    shared->finished = true;
+}
+
+static bool same_order(const settings_seen_t *a, const settings_seen_t *b)
+{
+    return memcmp(a->x, b->x, sizeof(a->x)) == 0 && memcmp(a->y, b->y, sizeof(a->y)) == 0;
+}
+
+/* Cuts the power before each write in turn. Every setting must come back as it
+ * was before or after the change, never as something in between. */
+static void test_power_cut_while_saving(void)
+{
+    sim_store_t *own_store = sim_store;
+    sim_store_t before;
+    settings_seen_t old;
+    settings_seen_t new;
+    int cuts = 0;
+
+    shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    CHECK(shared != MAP_FAILED);
+    sim_store = &shared->store;
+
+    /* The first change gives every setting a saved value. */
+    turn_on_and(change_settings, -1);
+    before = shared->store;
+    turn_on_and(look_at_settings, -1);
+    old = shared->seen;
+    turn_on_and(change_settings, -1);
+    turn_on_and(look_at_settings, -1);
+    new = shared->seen;
+    CHECK(old.brightness != new.brightness && !same_order(&old, &new));
+
+    for (;; cuts++) {
+        shared->store = before;
+        shared->finished = false;
+        turn_on_and(change_settings, cuts);
+        if (shared->finished) break;
+        turn_on_and(look_at_settings, -1);
+        CHECK(shared->seen.brightness == old.brightness || shared->seen.brightness == new.brightness);
+        CHECK(same_order(&shared->seen, &old) || same_order(&shared->seen, &new));
+    }
+    printf("power cut: %d points tried\n", cuts);
+    CHECK(cuts >= 2);
+    sim_store = own_store;
+    munmap(shared, sizeof(*shared));
+}
+
 int main(void)
 {
+    /* First, because its processes start from a platform that never ran. */
+    test_power_cut_while_saving();
     sim_board_start();
     test_events();
     test_registry();
     test_safe_mode();
+    test_new_version_must_prove_itself();
     test_boot_reaches_home();
     test_home_knob_opens();
+    test_home_icons_can_move();
+    test_home_can_be_panned();
     test_icons_fit_the_round_display();
     test_app_lifecycle();
     test_failed_app_is_contained();
+    test_app_says_what_is_missing();
+    test_parts_screen();
+    test_each_part_can_be_tried();
+    test_pairing_needs_the_person();
+    test_media_app();
+    test_microphone_never_stays_on();
+    test_picking_up_wakes();
     test_brightness_is_saved_once();
     test_display_rests();
     test_failed_write_is_retried();
     test_wifi();
+    test_diagnostics();
     test_demo_100_times();
     puts("all platform tests passed");
     return 0;

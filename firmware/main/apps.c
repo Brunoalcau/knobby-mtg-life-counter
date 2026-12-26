@@ -2,6 +2,7 @@
 #include "ar_app.h"
 
 #include "app_demo.h"
+#include "app_media.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 /* The only list of apps. To add one, create apps/<name> and add it here. */
 static const ar_app_t *const apps[] = {
     &app_demo,
+    &app_media,
 };
 
 void apps_register(void)

@@ -5,10 +5,14 @@ endif()
 # WHOLE_ARCHIVE: the other components reach this one only through ar_hal.h.
 idf_component_register(
     SRCS "board.c" "display.c" "touch.c" "knob.c" "metrics.c" "wifi.c"
+         "motion.c" "haptics.c" "speaker.c" "microphone.c" "card.c" "supply.c" "bluetooth.c"
     INCLUDE_DIRS "."
     REQUIRES arrudeia_hal
     PRIV_REQUIRES
         arrudeia_core
+        app_update
+        bt
+        esp_adc
         lvgl
         esp_lcd
         esp_lcd_st77916
@@ -19,8 +23,12 @@ idf_component_register(
         esp_timer
         esp_wifi
         nvs_flash
+        fatfs
+        sdmmc
         esp_driver_gpio
         esp_driver_i2c
+        esp_driver_i2s
         esp_driver_ledc
+        esp_driver_sdmmc
         esp_driver_spi
     WHOLE_ARCHIVE)

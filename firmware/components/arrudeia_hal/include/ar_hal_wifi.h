@@ -42,6 +42,26 @@ typedef struct {
     bool secured;
 } ar_wifi_network_t;
 
+typedef enum {
+    AR_WIFI_FAILURE_NONE,
+    AR_WIFI_FAILURE_NO_ANSWER,   /* the router did not reply */
+    AR_WIFI_FAILURE_PASSWORD,
+    AR_WIFI_FAILURE_NOT_FOUND,
+    AR_WIFI_FAILURE_NO_ADDRESS,
+    AR_WIFI_FAILURE_OTHER,
+} ar_wifi_failure_t;
+
+/* For diagnosis, since the start. */
+typedef struct {
+    uint32_t attempts;
+    uint32_t connections;
+    ar_wifi_failure_t failure;  /* the last one */
+    int code;                   /* driver code of that failure, or 0 */
+    int rssi;                   /* dBm at that failure, or 0 */
+} ar_wifi_report_t;
+
+void ar_hal_wifi_report(ar_wifi_report_t *report);
+
 void ar_hal_wifi_enable(bool on);
 void ar_hal_wifi_status(ar_wifi_status_t *status);
 

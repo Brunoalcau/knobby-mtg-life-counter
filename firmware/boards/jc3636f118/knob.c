@@ -63,8 +63,9 @@ static esp_err_t start(void)
     return esp_timer_start_periodic(timer, SAMPLE_US);
 }
 
-void knob_start(void)
+bool knob_start(void)
 {
     esp_err_t err = start();
     if (err != ESP_OK) ESP_LOGE(TAG, "knob unavailable: %s", esp_err_to_name(err));
+    return err == ESP_OK;
 }

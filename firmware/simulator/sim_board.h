@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ar_hal.h"
+#include "ar_hal_devices.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -18,11 +19,41 @@ typedef struct {
 } sim_pointer_t;
 extern sim_pointer_t sim_pointer;
 
-extern bool sim_crashed;  /* what ar_hal_crashed() answers */
+extern ar_restart_t sim_restart;
+extern ar_part_state_t sim_parts[AR_PART_COUNT];
+extern bool sim_version_on_trial;
 extern uint8_t sim_brightness;
 /* Makes storage writes fail, as a worn or full Flash would. */
 extern bool sim_store_broken;
 extern int sim_store_writes;
+/* Ends the program in place of the write that comes after this many, as a power
+ * cut would. Negative: never. */
+extern int sim_store_cut_after;
+
+typedef struct {
+    int count;
+    struct {
+        char space[16];
+        char key[16];
+        size_t size;
+        uint8_t data[128];
+    } records[64];
+} sim_store_t;
+/* May point to memory that outlives the program, to start again from it. */
+extern sim_store_t *sim_store;
+
+extern ar_motion_t sim_motion;
+extern int sim_vibrations[2];  /* by ar_vibration_t */
+extern int sim_volume;
+/* The supply comes from the cable. */
+extern bool sim_cable;
+extern int sim_sounds;
+extern bool sim_microphone;
+/* Another device asks to pair and shows this code. */
+void sim_pair_request(int code);
+void sim_bluetooth_drop(void);  /* the other device goes away */
+extern int sim_media_presses[AR_MEDIA_COUNT];
+extern ar_card_state_t sim_card;  /* what a check will find */
 
 /* The only password the made-up networks accept. */
 #define SIM_WIFI_PASSWORD "arrudeia1"

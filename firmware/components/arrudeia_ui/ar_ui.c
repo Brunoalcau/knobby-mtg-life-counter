@@ -70,6 +70,18 @@ lv_obj_t *ar_ui_icon_button(lv_obj_t *parent, const char *icon, lv_event_cb_t on
     return button;
 }
 
+lv_obj_t *ar_ui_step_button(lv_obj_t *root, const char *text, int x, lv_event_cb_t on_clicked, void *user_data)
+{
+    lv_obj_t *button = ar_ui_circle(root, 60, AR_COLOR_SURFACE);
+
+    lv_obj_set_style_bg_color(button, lv_color_hex(AR_COLOR_FOCUS), LV_STATE_PRESSED);
+    lv_obj_align(button, LV_ALIGN_CENTER, x, 0);
+    lv_obj_set_clickable(button, true);
+    lv_obj_add_event_cb(button, on_clicked, LV_EVENT_CLICKED, user_data);
+    lv_obj_center(ar_ui_label(button, text, &ar_font_32, AR_COLOR_TEXT));
+    return button;
+}
+
 static void on_back(lv_event_t *event)
 {
     (void)event;
@@ -102,13 +114,14 @@ lv_obj_t *ar_ui_list_row(lv_obj_t *list, lv_event_cb_t on_clicked, void *user_da
 
     lv_obj_set_style_radius(row, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(AR_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(AR_COLOR_FOCUS), LV_STATE_PRESSED);
+    if (on_clicked != NULL) lv_obj_set_style_bg_color(row, lv_color_hex(AR_COLOR_FOCUS), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(row, 3, LV_STATE_FOCUSED);
     lv_obj_set_style_border_color(row, lv_color_hex(AR_COLOR_TEXT), LV_STATE_FOCUSED);
+    /* Even with no action: a finger scrolls the list only from what it can press. */
     lv_obj_set_clickable(row, true);
     lv_obj_set_click_focusable(row, false);
-    lv_obj_add_event_cb(row, on_clicked, LV_EVENT_CLICKED, user_data);
+    if (on_clicked != NULL) lv_obj_add_event_cb(row, on_clicked, LV_EVENT_CLICKED, user_data);
     return row;
 }
 

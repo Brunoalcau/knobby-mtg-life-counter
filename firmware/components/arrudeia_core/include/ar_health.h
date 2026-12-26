@@ -6,7 +6,9 @@
  * without apps and without Wi-Fi, instead of restarting forever.
  *
  * A crash only counts if it comes before AR_HEALTH_STABLE_MS of use. Turning
- * the device off and on is not a crash, so that is also how to leave. */
+ * the device off and on is not a crash, so that is also how to leave.
+ *
+ * The same time of use accepts a version that is on trial after an update. */
 #define AR_HEALTH_CRASHES_MAX 3
 #define AR_HEALTH_STABLE_MS 30000
 

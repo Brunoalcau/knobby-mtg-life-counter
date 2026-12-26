@@ -1,5 +1,6 @@
 #include "ar_app.h"
 #include "ar_app_internal.h"
+#include "ar_parts.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,7 @@ bool ar_app_register(const ar_app_t *app)
     if (app == NULL || app_count == AR_APPS_MAX) return false;
     if (!has_text(app->manifest.id) || !has_text(app->manifest.name)) return false;
     if (app->create == NULL || app->manifest.sdk_version != AR_SDK_VERSION) return false;
+    if (app->manifest.hardware >> AR_PART_COUNT != 0) return false;
     for (int i = 0; i < app_count; i++) {
         /* Also refuses two ids that would share one storage space. */
         if (hash_id(apps[i]->manifest.id) == hash_id(app->manifest.id)) return false;

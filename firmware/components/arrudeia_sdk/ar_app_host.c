@@ -1,9 +1,30 @@
 #include "ar_app_internal.h"
+#include "ar_hal_devices.h"
 #include "ar_nav.h"
+#include "ar_parts.h"
 #include "ar_storage.h"
 
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Apps do not see the HAL, so the SDK has its own names for the same bits. */
+#define SAME(name) static_assert(AR_HARDWARE_##name == 1u << AR_PART_##name, #name)
+SAME(TOUCH);
+SAME(KNOB);
+SAME(KNOB_BUTTON);
+SAME(STORAGE);
+SAME(WIFI);
+SAME(BLUETOOTH);
+SAME(HAPTICS);
+SAME(BATTERY);
+SAME(MOTION);
+SAME(SPEAKER);
+SAME(MICROPHONE);
+SAME(SD_CARD);
+static_assert(AR_PART_COUNT == 12, "a new part needs its AR_HARDWARE_*");
+static_assert((int)AR_APP_MEDIA_VOLUME_UP == (int)AR_MEDIA_VOLUME_UP && (int)AR_APP_MEDIA_PLAY == (int)AR_MEDIA_PLAY &&
+              (int)AR_APP_MEDIA_PREVIOUS + 1 == (int)AR_MEDIA_COUNT, "same order as ar_media_t");
 
 typedef struct {
     lv_timer_t *timer;
@@ -44,6 +65,19 @@ static bool create_app(void)
     return running.app->create(&running);
 }
 
+static void show_refusal(lv_obj_t *root, ar_part_t missing)
+{
+    lv_obj_t *label = ar_ui_label(root, "Não foi possível\nabrir este app", &ar_font_22, AR_COLOR_TEXT);
+
+    if (missing != AR_PART_COUNT) {
+        lv_label_set_text_fmt(label, "Este app precisa de:\n%s", ar_part_name(missing));
+        lv_obj_align(ar_ui_label(root, "Não disponível neste aparelho", &ar_font_16, AR_COLOR_MUTED),
+                     LV_ALIGN_CENTER, 0, 52);
+    }
+    lv_obj_center(label);
+    ar_ui_back_button(root);
+}
+
 static void host_create(lv_obj_t *root, void *arg)
 {
     memset(&running, 0, sizeof(running));
@@ -51,13 +85,13 @@ static void host_create(lv_obj_t *root, void *arg)
     running.root = root;
     ar_app_storage_space(running.app, running.space);
 
-    running.created = create_app();
+    ar_part_t missing = ar_parts_missing(running.app->manifest.hardware);
+    running.created = missing == AR_PART_COUNT && create_app();
     if (running.created) return;
 
     delete_timers();
     lv_obj_clean(root);
-    lv_obj_center(ar_ui_label(root, "Não foi possível\nabrir este app", &ar_font_22, AR_COLOR_TEXT));
-    ar_ui_back_button(root);
+    show_refusal(root, missing);
 }
 
 static void host_show(void *arg)
@@ -122,6 +156,38 @@ lv_obj_t *ar_app_root(ar_app_context_t *app)
 void *ar_app_data(ar_app_context_t *app)
 {
     return app->data;
+}
+
+bool ar_app_has(uint32_t hardware)
+{
+    return hardware >> AR_PART_COUNT == 0 && ar_parts_missing(hardware) == AR_PART_COUNT;
+}
+
+bool ar_app_motion(int *x, int *y, int *z)
+{
+    ar_motion_t motion;
+
+    if (!ar_hal_motion(&motion)) return false;
+    *x = motion.x;
+    *y = motion.y;
+    *z = motion.z;
+    return true;
+}
+
+void ar_app_sound(int frequency_hz, int duration_ms)
+{
+    ar_hal_sound(frequency_hz, duration_ms);
+}
+
+bool ar_app_media(ar_app_context_t *app, ar_app_media_t key)
+{
+    if ((app->app->manifest.permissions & AR_PERMISSION_MEDIA) == 0) return false;
+    return ar_hal_media((ar_media_t)key);
+}
+
+bool ar_app_media_ready(void)
+{
+    return ar_hal_media_ready();
 }
 
 void ar_app_exit(ar_app_context_t *app)

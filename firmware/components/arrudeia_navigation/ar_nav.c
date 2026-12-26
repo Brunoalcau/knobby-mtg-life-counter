@@ -13,6 +13,7 @@ static int depth;
 static request_t request;
 static entry_t requested;
 static void (*swipe_down)(void);
+static bool gestures_blocked;
 
 static void show(const entry_t *entry)
 {
@@ -36,7 +37,7 @@ static void on_gesture(lv_event_t *event)
     lv_indev_t *indev = lv_indev_active();
     (void)event;
 
-    if (indev == NULL) return;
+    if (indev == NULL || gestures_blocked) return;
     lv_dir_t direction = lv_indev_get_gesture_dir(indev);
     if (direction == LV_DIR_RIGHT) ar_nav_pop();
     else if (direction == LV_DIR_BOTTOM && swipe_down != NULL) swipe_down();
@@ -89,6 +90,11 @@ bool ar_nav_reset(void)
 void ar_nav_on_swipe_down(void (*callback)(void))
 {
     swipe_down = callback;
+}
+
+void ar_nav_block_gestures(bool blocked)
+{
+    gestures_blocked = blocked;
 }
 
 void ar_nav_knob(int detents)

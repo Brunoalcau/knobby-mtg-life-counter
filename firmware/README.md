@@ -22,10 +22,19 @@ No simulador, o mouse é o dedo, e a roda do mouse ou as setas são o encoder.
 |---|---|
 | Girar | Escolhe, ou muda o valor. Na Home, mostra o nome do app |
 | Tocar | Abre o ícone, ou o nome escolhido |
+| Arrastar um ícone | Move só aquele ícone. Os outros cedem o lugar e, ao soltar, cada um fica no seu encaixe |
+| Arrastar o espaço vazio | Move a colmeia inteira. O ícone no centro fica maior; os da borda, menores |
+| Puxar de cima para baixo | Abre o brilho |
+| Segurar um ícone da Home | Entra no modo de mover. Arraste um para outro lugar e toque em Pronto |
 | Deslizar para a direita | Volta |
-| Deslizar para baixo | Abre o brilho, até por cima de um app |
 
 Sem uso, a tela escurece e apaga depois de 1 minuto. O primeiro toque ou giro só acende. O tempo muda em **Ajustes → Descanso**.
+
+**Ajustes → Diagnóstico** mostra, desde que o aparelho ligou: motivo do início, memória interna, eventos perdidos e tentativas do Wi-Fi com a última falha. Não mostra nomes de redes.
+
+**Ajustes → Recursos** lista o que o aparelho tem: disponível, parcial, não tem ou falhou. Vibração, movimento, som, microfone, cartão SD, bateria e Bluetooth abrem uma tela de teste. "Disponível" quer dizer que nenhuma falha foi detectada, não que a peça foi testada.
+
+O app **Mídia** controla a música de um celular ou computador: girar muda o volume dele, e os botões tocam, pausam e trocam de faixa. Para parear, abra **Ajustes → Bluetooth**, ligue, escolha "Arrudeia" no outro aparelho e confirme o código nos dois.
 
 Depois de 3 travamentos seguidos, o aparelho inicia em **modo seguro**: sem apps e sem ligar o Wi-Fi. Desligar e ligar volta ao normal. Para ver a tela: `firmware/build-sim/arrudeia_studio --safe`.
 
@@ -49,11 +58,11 @@ No Cursor, o botão **Gravar na placa** aparece no canto superior direito do edi
 | Pasta | Função | Pode usar |
 |---|---|---|
 | `components/arrudeia_hal` | O que uma placa precisa oferecer | - |
-| `components/arrudeia_core` | Eventos e gravação de ajustes | hal |
+| `components/arrudeia_core` | Eventos, gravação de ajustes e recursos do aparelho | hal |
 | `components/arrudeia_navigation` | Pilha de telas | LVGL |
 | `components/arrudeia_ui` | Cores, fontes e componentes redondos | navigation |
 | `components/arrudeia_sdk` | Registro e ciclo de vida dos apps | ui, core |
-| `components/arrudeia_shell` | Abertura, Home em colmeia e Ajustes (Wi-Fi, Brilho, Descanso e Sistema) | todos acima |
+| `components/arrudeia_shell` | Abertura, Home em colmeia e Ajustes (Wi-Fi, Bluetooth, Brilho, Descanso, Som, Sistema, Recursos e Diagnóstico) | todos acima |
 | `apps/` | Os apps | **só o sdk** |
 | `boards/jc3636f118` | Tela, toque, encoder, brilho, gravação e Wi-Fi | hal, core |
 | `simulator/` | A "placa" do computador | hal |
@@ -65,6 +74,8 @@ As dependências estão no `CMakeLists.txt` de cada parte.
 1. Copie `apps/demo` para `apps/<nome>` e troque o manifesto. O `id` é permanente: os dados salvos dependem dele.
 2. Inclua o app na lista de `main/apps.c` e nas dependências de `main/CMakeLists.txt` e `simulator/CMakeLists.txt`.
 
+Se o app não funciona sem alguma peça, declare em `hardware` (por exemplo, `AR_HARDWARE_BLUETOOTH`): quando ela faltar, o sistema avisa em vez de abrir. Para o que for opcional, pergunte com `ar_app_has()`. Movimento, som e teclas de mídia já podem ser usados com `ar_app_motion()`, `ar_app_sound()` e `ar_app_media()`.
+
 O sistema não muda. A API está em [ar_app.h](components/arrudeia_sdk/include/ar_app.h). As permissões são um acordo verificado pelo SDK; não há isolamento de memória entre apps.
 
 ## Limites conhecidos
@@ -75,8 +86,12 @@ O sistema não muda. A API está em [ar_app.h](components/arrudeia_sdk/include/a
 - Apps não são instalados separadamente: entram junto com o firmware.
 - Wi-Fi: conecta na placa, mas às vezes só depois de várias tentativas; a causa ainda não é conhecida. Guarda uma rede; não mostra redes ocultas, de empresa (usuário e senha), WEP ou WPA antigo. Nenhum app usa a conexão ainda. A senha pode ser digitada na roda ou no teclado, e o ícone do olho mostra o que foi digitado.
 - A senha do Wi-Fi fica na Flash sem cifra, porque Flash Encryption não está ativa. "Esquecer" apaga o registro, mas restos podem ficar na Flash até o espaço ser reutilizado.
-- Sem Bluetooth, conexão entre aparelhos, OTA, bateria e economia de energia além de apagar a tela. São as próximas fases.
-- Um corte de energia pode perder os últimos 2 segundos de ajustes.
+- Sem sensor de movimento na placa: aparece como "não tem". A vibração funciona, mas o motor da unidade testada tem mau contato: só vibra com a carcaça apertada.
+- Microfone, cartão SD, tensão e teclas do controle de mídia: falta conferir na placa. O pareamento funcionou nela.
+- O Bluetooth serve só como controle de mídia. O cartão SD é só verificado. A bateria mostra a tensão, sem porcentagem.
+- As chaves dos aparelhos pareados ficam na Flash sem cifra, como a senha do Wi-Fi.
+- Sem conexão entre aparelhos, OTA e economia de energia além de apagar a tela. São as próximas fases.
+- Um corte de energia pode perder os últimos 2 segundos de ajustes. Cada ajuste volta com o valor antigo ou o novo, nunca pela metade; testado só no simulador.
 
 ## Origem do código
 

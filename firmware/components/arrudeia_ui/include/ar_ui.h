@@ -61,6 +61,9 @@ lv_obj_t *ar_ui_icon_button(lv_obj_t *parent, const char *icon, lv_event_cb_t on
 /* "Voltar" near the bottom. Closes the current screen. */
 lv_obj_t *ar_ui_back_button(lv_obj_t *root);
 
+/* Round "-" or "+" beside a value, x pixels from the center. */
+lv_obj_t *ar_ui_step_button(lv_obj_t *root, const char *text, int x, lv_event_cb_t on_clicked, void *user_data);
+
 /* Scrolling list between the title and the back button. */
 lv_obj_t *ar_ui_list(lv_obj_t *root);
 
@@ -87,15 +90,49 @@ typedef struct {
     const ar_honeycomb_item_t *items;
     int count;
     void (*on_open)(int index);
+    void (*on_arrange)(void *user);
+    void *arrange_user;
+    void (*on_pull_down)(void);
     lv_obj_t *icons[AR_HONEYCOMB_MAX];
     lv_obj_t *name;  /* the chosen item; also opens it */
     lv_obj_t *name_label;
+    lv_obj_t *done;
+    lv_obj_t *root;
+    lv_timer_t *physics;
     int focus;       /* -1 until the knob turns */
+    int dragging;    /* item under the finger, or -1 */
+    int16_t drag_x;
+    int16_t drag_y;
+    int16_t vis_x[AR_HONEYCOMB_MAX];
+    int16_t vis_y[AR_HONEYCOMB_MAX];
+    bool editing;
+    bool ignore_click;
+    bool following;  /* the finger has moved far enough to drag */
+    bool panning;
+    bool pulling;
+    int press_on_icon;  /* item under the finger, or -1 on empty space */
+    int16_t press_x;
+    int16_t press_y;
+    int16_t pan_x;
+    int16_t pan_y;
+    int16_t pan_from_x;
+    int16_t pan_from_y;
+    int16_t slot_x[AR_HONEYCOMB_MAX];
+    int16_t slot_y[AR_HONEYCOMB_MAX];
+    int16_t slot_size[AR_HONEYCOMB_MAX];
+    int8_t item_at_slot[AR_HONEYCOMB_MAX];
+    int8_t slot_of[AR_HONEYCOMB_MAX];
 } ar_honeycomb_t;
 
 /* items and menu must outlive the screen. The first item is in the centre and
  * the others follow clockwise. A tap opens an icon; the knob chooses one and
- * shows its name for a moment. */
+ * shows its name for a moment. Dragging an icon moves it; the others yield
+ * and stay in their slots when the finger lifts. */
 void ar_honeycomb_create(ar_honeycomb_t *menu, lv_obj_t *root, const ar_honeycomb_item_t *items,
                          int count, void (*on_open)(int index));
 void ar_honeycomb_knob(ar_honeycomb_t *menu, int detents);
+/* item_at_slot[slot] is the item shown there. Ignored unless it is a permutation. */
+void ar_honeycomb_arrange(ar_honeycomb_t *menu, const int *item_at_slot);
+void ar_honeycomb_on_arrange(ar_honeycomb_t *menu, void (*callback)(void *user), void *user);
+/* Called when the finger pulls down from the top edge. */
+void ar_honeycomb_on_pull_down(ar_honeycomb_t *menu, void (*callback)(void));

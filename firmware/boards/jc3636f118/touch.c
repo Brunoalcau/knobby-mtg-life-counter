@@ -14,6 +14,7 @@
 static const char *TAG = "touch";
 
 static esp_lcd_touch_handle_t controller;
+static i2c_master_bus_handle_t bus;
 
 static void read_touch(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -47,7 +48,6 @@ static esp_err_t start(void)
         .int_gpio_num = PIN_TOUCH_INTERRUPT,
     };
     esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
-    i2c_master_bus_handle_t bus;
     esp_lcd_panel_io_handle_t io;
 
     io_config.scl_speed_hz = 400 * 1000;
@@ -56,15 +56,21 @@ static esp_err_t start(void)
     return esp_lcd_touch_new_i2c_cst816s(io, &touch_config, &controller);
 }
 
-void touch_start(void)
+i2c_master_bus_handle_t touch_bus(void)
+{
+    return bus;
+}
+
+bool touch_start(void)
 {
     esp_err_t err = start();
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "touch unavailable: %s", esp_err_to_name(err));
-        return;
+        return false;
     }
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, read_touch);
+    return true;
 }

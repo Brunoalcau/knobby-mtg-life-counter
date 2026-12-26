@@ -71,6 +71,7 @@ static ar_wifi_status_t status;
 static ar_wifi_network_t networks[AR_WIFI_NETWORKS_MAX];
 static int network_count;
 static credentials_t requested;
+static ar_wifi_report_t report;
 
 /* ---------- owned by the task ---------- */
 
@@ -268,6 +269,31 @@ static bool is_password_problem(uint32_t reason)
            reason == WIFI_REASON_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_MIC_FAILURE;
 }
 
+static ar_wifi_failure_t kind_of(uint32_t reason)
+{
+    if (is_password_problem(reason)) return AR_WIFI_FAILURE_PASSWORD;
+    switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_DISASSOC_DUE_TO_INACTIVITY:
+        return AR_WIFI_FAILURE_NO_ANSWER;
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+        return AR_WIFI_FAILURE_NOT_FOUND;
+    default:
+        return AR_WIFI_FAILURE_OTHER;
+    }
+}
+
+static void report_failure(ar_wifi_failure_t failure, int code, int rssi)
+{
+    lock();
+    report.failure = failure;
+    report.code = code;
+    report.rssi = rssi;
+    unlock();
+}
+
 static void stop_radio(void)
 {
     esp_err_t err = esp_wifi_stop();
@@ -362,6 +388,9 @@ static void join(void)
     config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 
     ESP_LOGI(TAG, "joining");
+    lock();
+    report.attempts++;
+    unlock();
     radio_used = true;
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &config);
     if (err == ESP_OK) err = esp_wifi_connect();
@@ -401,12 +430,14 @@ static void link_is_online(uint32_t address)
     esp_ip4_addr_t ip = {.addr = address};
 
     if (!linked || leaving) return;
+    bool first = !online;
     online = true;
     due_ms = 0;
     retry_ms = RETRY_FIRST_MS;
     fresh = false;
     lock();
     esp_ip4addr_ntoa(&ip, status.address, sizeof(status.address));
+    if (first) report.connections++;
     unlock();
     set_state(AR_WIFI_CONNECTED);
     int rssi = 0;
@@ -548,6 +579,8 @@ static void handle(const message_t *message)
         if (!leaving) {
             ESP_LOGW(TAG, "link lost, reason %u, signal %d dBm",
                      (unsigned)DOWN_REASON(message->value), DOWN_RSSI(message->value));
+            report_failure(kind_of(DOWN_REASON(message->value)), (int)DOWN_REASON(message->value),
+                           DOWN_RSSI(message->value));
         }
         link_is_down(DOWN_REASON(message->value));
         break;
@@ -563,7 +596,10 @@ static void handle_due(void)
     if (!linked) start_link();
     else if (leaving) link_is_down(0);  /* the driver never confirmed */
     else {
+        int rssi = 0;
+        esp_wifi_sta_get_rssi(&rssi);
         ESP_LOGW(TAG, "no address in time");
+        report_failure(AR_WIFI_FAILURE_NO_ADDRESS, 0, rssi);
         leave(NEXT_RETRY);
     }
 }
@@ -619,6 +655,17 @@ void ar_hal_wifi_status(ar_wifi_status_t *out)
     }
     lock();
     *out = status;
+    unlock();
+}
+
+void ar_hal_wifi_report(ar_wifi_report_t *out)
+{
+    if (queue == NULL) {
+        *out = report;
+        return;
+    }
+    lock();
+    *out = report;
     unlock();
 }
 

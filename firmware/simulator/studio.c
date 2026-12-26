@@ -58,6 +58,19 @@ static void tap(int x, int y)
     run_for(80);
 }
 
+static void swipe_home(int dx, int dy)
+{
+    int x = 40;
+    int y = 180;
+
+    for (int i = 0; i <= 8; i++) {
+        sim_pointer = (sim_pointer_t){x + dx * i / 8, y + dy * i / 8, true};
+        run_for(20);
+    }
+    sim_pointer.pressed = false;
+    run_for(80);
+}
+
 static void turn(int detents)
 {
     ar_event_post(AR_EVENT_KNOB, detents);
@@ -155,13 +168,27 @@ static int save_shots(const char *folder)
     ok &= save(folder, "2-abertura-fim");
     run_for(1000);
     ok &= save(folder, "3-home");
+    {
+        lv_area_t demo;
+        lv_obj_update_layout(lv_screen_active());
+        lv_obj_get_coords(lv_obj_get_child(lv_screen_active(), 0), &demo);
+        sim_pointer = (sim_pointer_t){(demo.x1 + demo.x2) / 2, (demo.y1 + demo.y2) / 2, true};
+        run_for(500);
+        sim_pointer.pressed = false;
+        run_for(50);
+        ok &= save(folder, "3b-home-mover");
+        tap_text("Pronto");
+    }
+    swipe_home(40, -30);
+    ok &= save(folder, "3c-home-lado");
+    swipe_home(-40, 30);
     turn(1);
     ok &= save(folder, "4-home-giro");
     tap(180, 318);
     turn(2);
     ok &= save(folder, "5-demo");
     tap(180, 308);
-    turn(1);
+    turn(2);
     tap(180, 318);
     turn(1);
     ok &= save(folder, "6-ajustes");
@@ -179,6 +206,94 @@ static int save_shots(const char *folder)
     turn(-10);
     run_for(500);
     ok &= save_wifi_shots(folder);
+    turn(10);
+    run_for(500);
+    tap_text("Diagnóstico");
+    ok &= save(folder, "7-diagnostico");
+    tap(180, 308);
+    turn(10);
+    run_for(500);
+    tap_text("Recursos");
+    ok &= save(folder, "7-recursos");
+    turn(10);
+    run_for(500);
+    ok &= save(folder, "7-recursos-fim");
+    sim_parts[AR_PART_HAPTICS] = AR_PART_READY;
+    tap(180, 308);
+    turn(10);
+    run_for(500);
+    tap_text("Recursos");
+    turn(AR_PART_HAPTICS + 1);
+    run_for(500);
+    tap_text("Vibração");
+    ok &= save(folder, "8-vibracao");
+    tap(180, 308);
+    turn(3);
+    run_for(500);
+    tap_text("Movimento");
+    sim_motion = (ar_motion_t){420, -300, 850};
+    run_for(300);
+    ok &= save(folder, "8-movimento");
+    tap(180, 308);
+    turn(10);
+    run_for(500);
+    tap_text("Som");
+    ok &= save(folder, "8-som");
+    tap(180, 308);
+    turn(12);
+    run_for(500);
+    tap_text("Microfone");
+    tap_text("Ligar");
+    run_for(300);
+    ok &= save(folder, "8-microfone");
+    tap(180, 308);
+    turn(12);
+    run_for(500);
+    tap_text("Cartão SD");
+    tap_text("Verificar");
+    run_for(1000);
+    ok &= save(folder, "8-cartao");
+    tap(180, 308);
+    turn(-4);
+    run_for(500);
+    tap_text("Bateria");
+    ok &= save(folder, "8-bateria-cabo");
+    sim_cable = false;
+    run_for(1100);
+    ok &= save(folder, "8-bateria");
+    sim_cable = true;
+    tap(180, 308);
+    turn(-2);
+    run_for(500);
+    tap_text("Bluetooth");
+    tap_text("Ligar");
+    run_for(1000);
+    ok &= save(folder, "8-bluetooth");
+    sim_pair_request(482915);
+    run_for(300);
+    ok &= save(folder, "8-bluetooth-codigo");
+    tap_text("Sim");
+    run_for(300);
+    ok &= save(folder, "8-bluetooth-conectado");
+    tap(180, 308);
+    tap(180, 308);
+    tap(180, 308);
+    ok &= ar_app_open(ar_app_at(1));
+    run_for(300);
+    ok &= save(folder, "5-midia");
+    sim_bluetooth_drop();
+    run_for(400);
+    ok &= save(folder, "5-midia-sem-conexao");
+    tap(180, 308);
+    sim_parts[AR_PART_BLUETOOTH] = AR_PART_FAILED;
+    {
+        static ar_app_t picky;
+        picky.manifest.id = "sample.picky";
+        picky.manifest.hardware = AR_HARDWARE_BLUETOOTH;
+        ok &= ar_app_open(&picky);
+        run_for(300);
+        ok &= save(folder, "7-app-sem-recurso");
+    }
     return ok ? 0 : 1;
 }
 
@@ -317,7 +432,7 @@ int main(int argc, char **argv)
         }
     }
     sim_board_start();
-    sim_crashed = safe;
+    sim_restart = safe ? AR_RESTART_CRASH : AR_RESTART_NORMAL;
     for (int i = 0; i < (safe ? AR_HEALTH_CRASHES_MAX : 1); i++) ar_health_start();
     if (!safe) apps_register();
     if (full) register_samples();

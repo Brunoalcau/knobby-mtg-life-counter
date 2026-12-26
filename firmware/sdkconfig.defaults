@@ -28,6 +28,9 @@ CONFIG_ESP_LCD_TOUCH_CST816S_DISABLE_READ_ID=y
 # A frozen screen restarts the board. Repeated crashes lead to safe mode.
 CONFIG_ESP_TASK_WDT_PANIC=y
 
+# An update that does not run well for a while is undone by the bootloader.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # Keep evidence of a crash.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 
@@ -35,3 +38,20 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
+
+# Bluetooth Low Energy as a remote control only: no scanning, no central role
+# and one connection. Pairing always compares a code, never the older method,
+# and is remembered.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_SM_LEGACY=n
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_1=y
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+
+# Memory cards with long file names. The buffers go to the heap.
+CONFIG_FATFS_LFN_HEAP=y

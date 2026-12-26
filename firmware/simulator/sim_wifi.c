@@ -18,6 +18,7 @@ static const ar_wifi_network_t nearby[] = {
 #define NEARBY_COUNT ((int)(sizeof(nearby) / sizeof(nearby[0])))
 
 static ar_wifi_status_t status;
+static ar_wifi_report_t report;
 static uint32_t step_started_ms;
 static uint32_t scan_started_ms;
 static int found;
@@ -32,6 +33,7 @@ static bool passed(uint32_t since_ms, uint32_t duration_ms)
 static void begin(ar_wifi_state_t state, const char *ssid)
 {
     status.state = state;
+    if (state == AR_WIFI_CONNECTING) report.attempts++;
     status.address[0] = '\0';
     if (ssid != status.ssid) strcpy(status.ssid, ssid);
     step_started_ms = sim_now_ms;
@@ -41,9 +43,13 @@ static void finish_link(void)
 {
     if (!password_ok) {
         status.state = AR_WIFI_WRONG_PASSWORD;
+        report.failure = AR_WIFI_FAILURE_PASSWORD;
+        report.code = 15;
+        report.rssi = -48;
         return;
     }
     status.state = AR_WIFI_CONNECTED;
+    report.connections++;
     strcpy(status.address, "192.168.0.42");
 }
 
@@ -60,6 +66,8 @@ void ar_hal_wifi_status(ar_wifi_status_t *out)
     status.saved = saved_ssid[0] != '\0';
     *out = status;
 }
+
+void ar_hal_wifi_report(ar_wifi_report_t *out) { *out = report; }
 
 void ar_hal_wifi_enable(bool on)
 {

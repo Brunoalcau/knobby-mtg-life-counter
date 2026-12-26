@@ -35,6 +35,8 @@ bool ar_nav_reset(void);
 
 /* Called when the finger swipes down. Swiping right always goes back. */
 void ar_nav_on_swipe_down(void (*callback)(void));
+/* While rearranging the Home, a drag must not count as a swipe. */
+void ar_nav_block_gestures(bool blocked);
 
 void ar_nav_knob(int detents);
 void ar_nav_process(void);

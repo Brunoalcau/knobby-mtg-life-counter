@@ -38,16 +38,6 @@ static void on_step_button(lv_event_t *event)
     change((int)(intptr_t)lv_event_get_user_data(event));
 }
 
-static void create_step_button(lv_obj_t *root, const char *text, int x, int direction)
-{
-    lv_obj_t *button = ar_ui_circle(root, 60, AR_COLOR_SURFACE);
-    lv_obj_set_style_bg_color(button, lv_color_hex(AR_COLOR_FOCUS), LV_STATE_PRESSED);
-    lv_obj_align(button, LV_ALIGN_CENTER, x, 0);
-    lv_obj_set_clickable(button, true);
-    lv_obj_add_event_cb(button, on_step_button, LV_EVENT_CLICKED, (void *)(intptr_t)direction);
-    lv_obj_center(ar_ui_label(button, text, &ar_font_32, AR_COLOR_TEXT));
-}
-
 static void brightness_create(lv_obj_t *root, void *arg)
 {
     (void)arg;
@@ -55,8 +45,8 @@ static void brightness_create(lv_obj_t *root, void *arg)
     ar_ui_title(root, "Brilho");
     value_label = ar_ui_label(root, "", &ar_font_32, AR_COLOR_TEXT);
     lv_obj_center(value_label);
-    create_step_button(root, "-", -98, -1);
-    create_step_button(root, "+", 98, 1);
+    ar_ui_step_button(root, "-", -98, on_step_button, (void *)(intptr_t)-1);
+    ar_ui_step_button(root, "+", 98, on_step_button, (void *)(intptr_t)1);
     ar_ui_back_button(root);
     refresh();
 }

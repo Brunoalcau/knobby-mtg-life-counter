@@ -9,7 +9,11 @@
 typedef struct {
     char space[NAME_MAX_LENGTH + 1];
     char key[NAME_MAX_LENGTH + 1];
-    int32_t value;
+    size_t size;  /* of the data, or 0 for a number */
+    union {
+        int32_t number;
+        uint8_t data[AR_STORAGE_DATA_MAX];
+    };
 } pending_t;
 
 static pending_t pending[PENDING_MAX];
@@ -31,8 +35,35 @@ int32_t ar_storage_get(const char *space, const char *key, int32_t fallback)
     const pending_t *change = find_pending(space, key);
     int32_t value;
 
-    if (change != NULL) return change->value;
+    if (change != NULL) return change->size == 0 ? change->number : fallback;
     return ar_hal_store_read(space, key, &value) ? value : fallback;
+}
+
+size_t ar_storage_get_data(const char *space, const char *key, void *data, size_t capacity)
+{
+    const pending_t *change = find_pending(space, key);
+
+    if (change == NULL) return ar_hal_store_read_data(space, key, data, capacity);
+    if (change->size > capacity) return 0;
+    memcpy(data, change->data, change->size);
+    return change->size;
+}
+
+static bool names_fit(const char *space, const char *key)
+{
+    return strlen(space) <= NAME_MAX_LENGTH && strlen(key) <= NAME_MAX_LENGTH;
+}
+
+static pending_t *add_pending(const char *space, const char *key)
+{
+    if (pending_count == PENDING_MAX) ar_storage_commit();
+    if (pending_count == PENDING_MAX) return NULL;
+
+    if (pending_count == 0) oldest_ms = ar_hal_millis();
+    pending_t *change = &pending[pending_count++];
+    strcpy(change->space, space);
+    strcpy(change->key, key);
+    return change;
 }
 
 bool ar_storage_set(const char *space, const char *key, int32_t value)
@@ -40,22 +71,37 @@ bool ar_storage_set(const char *space, const char *key, int32_t value)
     pending_t *change = find_pending(space, key);
     int32_t saved;
 
-    if (strlen(space) > NAME_MAX_LENGTH || strlen(key) > NAME_MAX_LENGTH) return false;
-    if (change != NULL) {
-        change->value = value;
-        return true;
+    if (!names_fit(space, key)) return false;
+    if (change == NULL) {
+        if (ar_hal_store_read(space, key, &saved) && saved == value) return true;
+        change = add_pending(space, key);
+        if (change == NULL) return false;
     }
-    if (ar_hal_store_read(space, key, &saved) && saved == value) return true;
-
-    if (pending_count == PENDING_MAX) ar_storage_commit();
-    if (pending_count == PENDING_MAX) return false;
-
-    if (pending_count == 0) oldest_ms = ar_hal_millis();
-    change = &pending[pending_count++];
-    strcpy(change->space, space);
-    strcpy(change->key, key);
-    change->value = value;
+    change->size = 0;
+    change->number = value;
     return true;
+}
+
+bool ar_storage_set_data(const char *space, const char *key, const void *data, size_t size)
+{
+    pending_t *change = find_pending(space, key);
+    uint8_t saved[AR_STORAGE_DATA_MAX];
+
+    if (!names_fit(space, key) || size == 0 || size > AR_STORAGE_DATA_MAX) return false;
+    if (change == NULL) {
+        if (ar_hal_store_read_data(space, key, saved, sizeof(saved)) == size && memcmp(saved, data, size) == 0) return true;
+        change = add_pending(space, key);
+        if (change == NULL) return false;
+    }
+    change->size = size;
+    memcpy(change->data, data, size);
+    return true;
+}
+
+static bool write_change(const pending_t *change)
+{
+    if (change->size == 0) return ar_hal_store_write(change->space, change->key, change->number);
+    return ar_hal_store_write_data(change->space, change->key, change->data, change->size);
 }
 
 bool ar_storage_commit(void)
@@ -63,9 +109,7 @@ bool ar_storage_commit(void)
     int kept = 0;
 
     for (int i = 0; i < pending_count; i++) {
-        if (!ar_hal_store_write(pending[i].space, pending[i].key, pending[i].value)) {
-            pending[kept++] = pending[i];
-        }
+        if (!write_change(&pending[i])) pending[kept++] = pending[i];
     }
     pending_count = kept;
     oldest_ms = ar_hal_millis();

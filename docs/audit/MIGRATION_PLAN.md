@@ -22,10 +22,16 @@ As fases abaixo usam a numeração da especificação do dono.
 | Backup da Flash | Feito e verificado, fora do repositório |
 | Correções no firmware S3 (R-01, R-06, R-09, R-18) | No código; falta testar em um S3 |
 | `idf/jc3636f118` | Protótipo do contador de Magic. Compila, não rodou na placa, **não será gravado como ArrudeiaOS** |
-| Primeira entrega (`firmware/`) | Pronta no simulador, com testes. Compila para a placa: 690.576 B, 98.848 B de RAM interna estática. Gravada na placa em 26/12/2026 e iniciou sem erros. **Falta o dono conferir imagem, toque e sentido do giro** |
+| Primeira entrega (`firmware/`) | Pronta no simulador, com testes. Compila para a placa: 690.576 B, 98.848 B de RAM interna estática. Gravada na placa em 26/12/2026 e iniciou sem erros. **O dono conferiu a fase 1 na placa (tela, toque e giro) em 26/12/2026** |
 | Wi-Fi básico (parte da fase 7) | Ligar, procurar, conectar, lembrar e esquecer uma rede. Passa nos testes do simulador. Compila para a placa: 1.317.872 B. **Conectou na placa em 26/12/2026, mas às vezes precisa de várias tentativas** (ver Wi-Fi) |
 | Modo seguro (parte da fase 5) | No simulador, com testes; falta testar na placa |
 | Descanso da tela (parte da fase 6) | Passa nos testes do simulador. Gravado em 26/12/2026; falta conferir na placa |
+| Tela de diagnóstico (parte da fase 6) | Passa nos testes do simulador. Gravada em 26/12/2026; falta conferir na placa |
+| Queda de energia ao salvar (parte da fase 6) | Passa nos testes do simulador, com corte antes de cada gravação. Gravado em 26/12/2026; falta cortar a energia na placa |
+| Recursos do aparelho (parte da fase 3) | Passa nos testes do simulador e compila para a placa: 1.342.848 B. Gravado em 26/12/2026; falta conferir a tela na placa |
+| Movimento, som, microfone, cartão SD, tensão e Bluetooth (partes das fases 3, 6 e 7) | Telas e regras passam nos testes do simulador. Gravado em 26/12/2026: 1.838.816 B, iniciou sem travar. **Bluetooth liga, desliga e religa na placa. O sensor de movimento não respondeu.** Som, microfone, cartão e tensão: falta conferir |
+| Controle de mídia por Bluetooth, com pareamento (parte da fase 7) | Passa nos testes do simulador. Gravado em 26/12/2026: 1.899.744 B. **Pareou na placa com um aparelho, com conexão cifrada.** Também reconectou sozinha depois de reiniciar. Falta conferir as teclas e testar Mac e iPhone |
+| Volta automática de versão (parte da fase 8) | Lado da plataforma com testes no simulador; falta provar na placa |
 | Fases 1 a 10 | Iniciadas só no que as entregas acima usam |
 
 ## O que acontece com o código atual
@@ -55,7 +61,7 @@ firmware/
     arrudeia_navigation  pilha de telas e gestos
     arrudeia_ui          cores, fontes, componentes circulares
     arrudeia_sdk         registro, contexto e ciclo de vida de apps
-    arrudeia_shell       abertura, Home em colmeia, Ajustes (Wi-Fi, Brilho, Descanso, Sistema)
+    arrudeia_shell       abertura, Home em colmeia, Ajustes (Wi-Fi, Brilho, Descanso, Sistema, Recursos, Diagnóstico)
   apps/demo              app Demo
   simulator/             simulador
   tests/                 testes
@@ -119,7 +125,7 @@ Versão em colmeia, gravada em 26/12/2026, com o teste completo da PSRAM desliga
 |---|---|---|
 | 1. Hardware | HAL e suporte à JC3636F118: tela, toque, encoder, brilho | Cada item testado na placa; vibração só se o motor existir |
 | 2. Gráficos | Renderização parcial, DMA, buffers comparados | Tabela com mediana, P95 e P99 na placa |
-| 3. Core | Ciclo de vida, eventos, estado, memória, tarefas | Testes na CI; evento crítico nunca some em silêncio |
+| 3. Core | Ciclo de vida, eventos, estado, memória, tarefas, recursos do aparelho | Testes na CI; evento crítico nunca some em silêncio; cada peça da placa testada nela |
 | 4. UI | Tokens, componentes circulares, navegação | Dono aprova; abrir e voltar sem vazamento |
 | 5. Shell | Abertura, Home, ajustes, Safe Mode | Home não espera Wi-Fi nem Bluetooth |
 | 6. Serviços | Storage, energia, segurança, diagnóstico | Desligar durante a gravação não corrompe ajustes |
@@ -154,15 +160,61 @@ O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O b
   - Motivos vistos: 2 (sem resposta à autenticação), 4 (sem resposta à associação) e 15 (senha não confirmada a tempo). Em WPA2, 2 e 4 vêm antes de a senha ser conferida.
   - Trocar potência (20 ou 11 dBm) e modo (com ou sem 802.11ax) não explicou as falhas: três das quatro combinações conectaram ao menos uma vez e todas falharam em outras. O teste foi retirado.
   - Depois de uma falha, o driver pode ficar em "conectando" e recusar tudo. Por isso cada nova tentativa reinicia o rádio.
-  - **Causa não identificada.** O dono relatou que melhora a 2 ou 3 metros do roteador, mas uma inicialização com sinal de -44 a -48 dBm falhou 5 vezes seguidas (motivo 2). Só a distância não explica.
+  - **Causa não identificada.** O dono relatou que melhora a 2 ou 3 metros do roteador, mas duas inicializações falharam 5 vezes seguidas no primeiro minuto (motivo 2), uma com sinal de -44 a -48 dBm e outra de -35 a -45 dBm. Só a distância não explica.
   - A testar: outro roteador ou o celular (separa roteador de placa) e calibração completa do rádio.
+- Início seguinte à gravação das 9:57 de 26/12/2026: 5 falhas em 5 tentativas no primeiro minuto, com sinal de -40 a -47 dBm. Os motivos alternaram entre 2 e 15.
+- Início seguinte à gravação com Bluetooth, em 26/12/2026: 3 falhas (motivos 15, 4 e 2) e conexão na 4ª tentativa, aos 53 s, com sinal de -37 dBm. O Bluetooth foi ligado aos 37 s, durante essa tentativa, e não impediu a conexão.
+- **Medido com Wi-Fi e Bluetooth ligados** (75 s de log): 0 eventos perdidos. Memória interna livre de 193 KB só com Wi-Fi e 160 KB com os dois; mínimo de 125 KB. Quadro com P95 de até 8,4 ms. Giro até a tela de 86 a 203 ms: provável efeito da medida, porque a tela de Bluetooth não reage ao giro e só redesenha a cada 200 ms.
+- Início com o controle de mídia, em 26/12/2026: 4 falhas (motivos 15, 4, 2 e 2) e conexão na 5ª tentativa, aos 72 s, com sinal de -35 a -39 dBm. Memória interna livre de cerca de 160 KB com Wi-Fi e Bluetooth, mínimo de 122 KB.
 - **A investigar:** com o Wi-Fi ligado, uma sessão teve quadros de 22 a 41 ms e picos de giro até a tela de 408 e 441 ms.
+
+## Recursos do aparelho
+
+- Cada placa declara o que tem. O sistema não adivinha: um motor de vibração, por exemplo, não pode ser detectado.
+- Estados: disponível, parcial, não tem e falhou. Em **Ajustes → Recursos**, as peças abaixo abrem uma tela de teste.
+- JC3636F118: o clique do giro não consta da documentação. As outras 11 peças têm driver.
+
+| Peça | O que o sistema faz | Falta |
+|---|---|---|
+| Movimento (QMI8658C) | Aparece como "não tem" quando nenhum chip responde | Ausente: nada respondeu na placa, e o esquema avisa que ela sai sem o chip montado |
+| Vibração (DRV2605L) | Toque leve a cada passo do giro e um teste longo, só na tela dela | Vibra só com a carcaça apertada: mau contato do motor nesta unidade |
+| Som | Toca tons, com volume. O amplificador só liga enquanto toca | **Funciona na placa** em 100% (26/12/2026). O padrão de 40% era baixo demais: agora é 60%, com saída mais forte, a conferir. Sem arquivos de áudio |
+| Microfone | Mostra só o nível do som, com aviso na tela | Conferir o nível na placa. Sem gravação |
+| Cartão SD | Verifica quando pedido e mostra o espaço. Nunca grava nem formata | Testar com um cartão FAT32. Apps ainda não leem arquivos |
+| Bateria (parcial) | Mostra "No cabo" ou a tensão da bateria, sem porcentagem | A bateria sustenta o aparelho, mas a leitura parece alta (4,45 V). Comparar com multímetro |
+| Bluetooth | Controle de mídia para um celular ou computador pareado | Pareou e reconectou na placa. Falta conferir as teclas |
+
+- Os apps já podem usar movimento e som pelo SDK. O Bluetooth só pode ser usado para teclas de mídia, com a permissão `AR_PERMISSION_MEDIA`. Microfone e cartão ainda são só do sistema.
+- **Privacidade:** o microfone só liga por toque e desliga ao sair da tela. O áudio não é gravado, enviado nem posto em log, e a memória usada é apagada. O Bluetooth não põe em log endereços de outros aparelhos nem códigos.
+- **Pareamento:** só com a tela de Bluetooth aberta e depois de comparar o mesmo código nos dois aparelhos. Usa o pareamento padrão do Bluetooth (LE Secure Connections), sem o método antigo e sem criptografia própria. Quem conecta e não pareia é desconectado em 40 s.
+- **O que fica guardado:** as chaves de até 3 aparelhos pareados e o endereço da placa, que é sorteado e só muda ao tocar em Esquecer. Enquanto o Bluetooth estiver ligado, esse endereço fixo permite reconhecer a placa por perto. **Pendente:** as chaves ficam na Flash sem cifra, como a senha do Wi-Fi.
+- O Bluetooth volta ligado se foi deixado ligado, depois da Home e nunca no modo seguro.
+- O padrão pede também o nível da bateria. Ele foi deixado de fora para não inventar um número. Se algum aparelho recusar por isso, avaliar com o dono.
+- O aparelho se identifica com o número de fabricante da Espressif. Antes de vender, é preciso ter um próprio.
+- Um app declara as peças sem as quais não funciona. Se faltar uma, o sistema avisa em vez de abrir.
+- **Limite:** toque e giro aparecem como disponíveis quando o driver inicia. Isso não prova que a peça responde.
 
 ## Modo seguro
 
 - Depois de 3 travamentos seguidos, cada um com menos de 30 s de uso, o sistema inicia sem apps e sem ligar o Wi-Fi. A Home mostra "Modo seguro" e só os Ajustes.
 - Contam como travamento: erro fatal, tela congelada por 5 s e queda de tensão. Desligar e ligar não conta, e é também como sair.
 - Testado no simulador. **Falta provocar travamentos na placa.**
+
+## Queda de energia ao salvar
+
+- Cada ajuste é gravado como um valor único. Na placa, isso depende da garantia do NVS, do ESP-IDF, de manter o valor antigo até o novo estar completo.
+- **Corrigido em 26/12/2026:** a ordem dos ícones da Home era gravada em um valor por posição. Um corte no meio misturava a ordem antiga com a nova. Agora é um valor só. A ordem salva no formato anterior não é lida: a Home volta uma vez à ordem padrão.
+- O teste encerra o programa antes de cada gravação e inicia outro com o que ficou salvo. Ele falhava antes da correção.
+- **Falta na placa:** cortar a energia várias vezes durante a gravação. O simulador não reproduz uma gravação de Flash interrompida.
+- Um app que salva vários números ligados entre si ainda não tem como gravá-los juntos. Avaliar no SDK (fase 9).
+
+## Atualização (fase 8)
+
+- **Feito:** volta automática. Uma versão instalada por atualização fica em teste por 30 s de uso. Se a placa reiniciar antes disso, por erro ou por ser desligada, o bootloader volta à versão anterior. Gravar pelo cabo não entra em teste.
+- Testado só o lado da plataforma, no simulador. **Falta provar na placa**, instalando uma versão que trava de propósito.
+- **Falta:** baixar, conferir a assinatura, tela de atualização e servidor.
+- O ESP-IDF confere a assinatura do app sem Secure Boot e sem eFuse. Isso protege a atualização pela rede, mas não contra quem tem a placa e um cabo.
+- **Decisões do dono:** onde hospedar os arquivos e onde guardar a chave de assinatura (nunca no repositório).
 
 ## Descanso da tela
 
