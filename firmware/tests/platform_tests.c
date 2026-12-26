@@ -3,6 +3,7 @@
 #include "sim_board.h"
 
 #include "app_demo.h"
+#include "app_dice.h"
 #include "app_media.h"
 #include "ar_app.h"
 #include "ar_event.h"
@@ -711,6 +712,83 @@ static void test_pairing_needs_the_person(void)
     leave_part();
 }
 
+static int random_calls;
+static uint32_t biased_then_4(void) { return random_calls++ == 0 ? UINT32_MAX : 4; }
+
+static void test_random_is_fair(void)
+{
+    int seen[6] = {0};
+
+    CHECK(ar_app_random(0) == 0 && ar_app_random(-3) == 0 && ar_app_random(1) == 0);
+    for (int i = 0; i < 60000; i++) {
+        int value = ar_app_random(6);
+        CHECK(value >= 0 && value < 6);
+        seen[value]++;
+    }
+    /* Seven standard deviations: fails by chance less than once in a billion. */
+    for (int i = 0; i < 6; i++) CHECK(seen[i] > 9360 && seen[i] < 10640);
+
+    random_calls = 0;
+    sim_random = biased_then_4;
+    CHECK(ar_app_random(6) == 4 && random_calls == 2);
+    sim_random = NULL;
+}
+
+static uint32_t always_3(void) { return 3; }
+static uint32_t always_0(void) { return 0; }
+
+static void roll(void)
+{
+    tap(180, 160);
+    run_for(700);
+}
+
+static void test_dice_app(void)
+{
+    CHECK(ar_app_open(&app_dice));
+    run_for(300);
+    CHECK(sees("D6") && sees("?") && sees("Toque para jogar"));
+
+    int sounds = sim_sounds;
+    sim_random = always_3;
+    roll();
+    CHECK(sees("4") && sees("Gire para trocar") && sim_sounds == sounds + 1);
+    sim_random = always_0;
+    roll();
+    CHECK(sees("1") && sees("Antes: 4"));
+    roll();
+    roll();
+    roll();
+    CHECK(sees("Antes: 1, 1, 1"));
+
+    /* A second tap while it spins does not roll again. */
+    sounds = sim_sounds;
+    tap(180, 160);
+    tap(180, 160);
+    run_for(1500);
+    CHECK(sim_sounds == sounds + 1);
+
+    /* Changing the die in the middle of a roll cancels it. */
+    tap(180, 160);
+    turn(-2);
+    run_for(1000);
+    CHECK(sees("Cara ou coroa") && sees("?") && sim_sounds == sounds + 1);
+    roll();
+    CHECK(sees("Cara"));
+    sim_random = always_3;
+    roll();
+    CHECK(sees("Coroa") && sees("Antes: Cara"));
+    turn(-1);
+    CHECK(sees("D20") && sees("?"));
+    sim_random = NULL;
+    tap_back();
+
+    CHECK(ar_app_open(&app_dice));
+    run_for(300);
+    CHECK(sees("D20"));
+    tap_back();
+}
+
 static void test_media_app(void)
 {
     CHECK(ar_app_open(&app_media));
@@ -1245,6 +1323,8 @@ int main(void)
     test_parts_screen();
     test_each_part_can_be_tried();
     test_pairing_needs_the_person();
+    test_random_is_fair();
+    test_dice_app();
     test_media_app();
     test_microphone_never_stays_on();
     test_picking_up_wakes();

@@ -2,6 +2,7 @@
 #include "ar_app.h"
 
 #include "app_demo.h"
+#include "app_dice.h"
 #include "app_media.h"
 
 #include <stdio.h>
@@ -11,6 +12,7 @@
 static const ar_app_t *const apps[] = {
     &app_demo,
     &app_media,
+    &app_dice,
 };
 
 void apps_register(void)

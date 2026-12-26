@@ -5,6 +5,7 @@ idf_component_register(
         "fonts/ar_font_16.c"
         "fonts/ar_font_22.c"
         "fonts/ar_font_32.c"
+        "fonts/ar_font_72.c"
         "fonts/ar_icons_24.c"
         "fonts/ar_icons_36.c"
     INCLUDE_DIRS "include"

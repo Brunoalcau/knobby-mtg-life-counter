@@ -31,6 +31,7 @@ As fases abaixo usam a numeração da especificação do dono.
 | Recursos do aparelho (parte da fase 3) | Passa nos testes do simulador e compila para a placa: 1.342.848 B. Gravado em 26/12/2026; falta conferir a tela na placa |
 | Movimento, som, microfone, cartão SD, tensão e Bluetooth (partes das fases 3, 6 e 7) | Telas e regras passam nos testes do simulador. Gravado em 26/12/2026: 1.838.816 B, iniciou sem travar. **Bluetooth liga, desliga e religa na placa. O sensor de movimento não respondeu.** Som, microfone, cartão e tensão: falta conferir |
 | Controle de mídia por Bluetooth, com pareamento (parte da fase 7) | Passa nos testes do simulador. Gravado em 26/12/2026: 1.899.744 B. **Pareou na placa com um aparelho, com conexão cifrada.** Também reconectou sozinha depois de reiniciar. Falta conferir as teclas e testar Mac e iPhone |
+| App Dados (parte da fase 9) | Moeda e dados de 4, 6, 8, 10, 12 e 20 lados. Usa só o SDK, que ganhou `ar_app_random`. Passa nos testes do simulador e compila: 1.917.888 B. Gravado em 26/12/2026 e iniciou sem travar. **Falta conferir o app na placa** |
 | Volta automática de versão (parte da fase 8) | Lado da plataforma com testes no simulador; falta provar na placa |
 | Fases 1 a 10 | Iniciadas só no que as entregas acima usam |
 
@@ -117,7 +118,9 @@ Versão em colmeia, gravada em 26/12/2026, com o teste completo da PSRAM desliga
 | Eventos perdidos | 0 |
 | Memória interna livre | cerca de 350 KB; mínimo 315 KB |
 
-**Falta medir** nesta versão: giro até a tela, quadro em uso e quadro com muitos ícones.
+Com o app Dados, em 26/12/2026: um boot, 20 s de log, uso leve. Por período de 5 s, quadro com P95 de 3,1 a 16,5 ms e giro até a tela com P95 de 7,6 a 22,6 ms (23 passos no total). Dentro das metas, mas são poucas amostras.
+
+**Falta medir:** uso mais longo e quadro com muitos ícones.
 
 ## Fases
 

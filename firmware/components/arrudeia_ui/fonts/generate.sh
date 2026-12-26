@@ -32,3 +32,5 @@ convert() {  # name size font range [font range]
 
 for size in 16 22 32; do convert ar_font "$size" "$MONTSERRAT" 0x20-0x7E,0xA0-0xFF,0x2022; done
 for size in 24 36; do convert ar_icons "$size" "$ICONS" "$ICON_RANGE" "$BRANDS" "$BRAND_RANGE"; done
+# Large numbers only: digits, "?", "+" and "-".
+convert ar_font 72 "$MONTSERRAT" 0x2B,0x2D,0x30-0x39,0x3F

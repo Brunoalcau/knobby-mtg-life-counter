@@ -10,6 +10,8 @@
  * The program using it owns the clock. */
 
 extern uint32_t sim_now_ms;
+/* Replaces the random numbers. NULL: real ones. */
+extern uint32_t (*sim_random)(void);
 extern uint16_t sim_pixels[AR_DISPLAY_SIZE * AR_DISPLAY_SIZE];  /* RGB565 */
 
 typedef struct {

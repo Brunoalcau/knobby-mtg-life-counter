@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -52,6 +53,12 @@ ar_part_state_t ar_hal_part(ar_part_t part)
 uint32_t ar_hal_millis(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+/* With the radio off this is not good enough for secrets, only for games. */
+uint32_t ar_hal_random(void)
+{
+    return esp_random();
 }
 
 size_t ar_hal_free_memory(void)

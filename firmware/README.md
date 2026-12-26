@@ -34,6 +34,8 @@ Sem uso, a tela escurece e apaga depois de 1 minuto. O primeiro toque ou giro s�
 
 **Ajustes → Recursos** lista o que o aparelho tem: disponível, parcial, não tem ou falhou. Vibração, movimento, som, microfone, cartão SD, bateria e Bluetooth abrem uma tela de teste. "Disponível" quer dizer que nenhuma falha foi detectada, não que a peça foi testada.
 
+O app **Dados** joga uma moeda ou um dado de 4 a 20 lados: girar troca, e tocar joga.
+
 O app **Mídia** controla a música de um celular ou computador: girar muda o volume dele, e os botões tocam, pausam e trocam de faixa. Para parear, abra **Ajustes → Bluetooth**, ligue, escolha "Arrudeia" no outro aparelho e confirme o código nos dois.
 
 Depois de 3 travamentos seguidos, o aparelho inicia em **modo seguro**: sem apps e sem ligar o Wi-Fi. Desligar e ligar volta ao normal. Para ver a tela: `firmware/build-sim/arrudeia_studio --safe`.
@@ -74,7 +76,7 @@ As dependências estão no `CMakeLists.txt` de cada parte.
 1. Copie `apps/demo` para `apps/<nome>` e troque o manifesto. O `id` é permanente: os dados salvos dependem dele.
 2. Inclua o app na lista de `main/apps.c` e nas dependências de `main/CMakeLists.txt` e `simulator/CMakeLists.txt`.
 
-Se o app não funciona sem alguma peça, declare em `hardware` (por exemplo, `AR_HARDWARE_BLUETOOTH`): quando ela faltar, o sistema avisa em vez de abrir. Para o que for opcional, pergunte com `ar_app_has()`. Movimento, som e teclas de mídia já podem ser usados com `ar_app_motion()`, `ar_app_sound()` e `ar_app_media()`.
+Se o app não funciona sem alguma peça, declare em `hardware` (por exemplo, `AR_HARDWARE_BLUETOOTH`): quando ela faltar, o sistema avisa em vez de abrir. Para o que for opcional, pergunte com `ar_app_has()`. Para sortear, use `ar_app_random()`. Movimento, som e teclas de mídia já podem ser usados com `ar_app_motion()`, `ar_app_sound()` e `ar_app_media()`.
 
 O sistema não muda. A API está em [ar_app.h](components/arrudeia_sdk/include/ar_app.h). As permissões são um acordo verificado pelo SDK; não há isolamento de memória entre apps.
 

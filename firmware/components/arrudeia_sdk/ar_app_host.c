@@ -179,6 +179,17 @@ void ar_app_sound(int frequency_hz, int duration_ms)
     ar_hal_sound(frequency_hz, duration_ms);
 }
 
+int ar_app_random(int count)
+{
+    uint32_t value;
+
+    if (count < 1) return 0;
+    /* The last values would make the first results a little more likely. */
+    const uint32_t limit = UINT32_MAX - UINT32_MAX % (uint32_t)count;
+    do value = ar_hal_random(); while (value >= limit);
+    return (int)(value % (uint32_t)count);
+}
+
 bool ar_app_media(ar_app_context_t *app, ar_app_media_t key)
 {
     if ((app->app->manifest.permissions & AR_PERMISSION_MEDIA) == 0) return false;

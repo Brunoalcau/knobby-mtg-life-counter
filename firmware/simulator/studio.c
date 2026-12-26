@@ -190,6 +190,29 @@ static int save_shots(const char *folder)
     tap(180, 308);
     turn(2);
     tap(180, 318);
+    ok &= save(folder, "5-dados");
+    tap(180, 160);
+    run_for(200);
+    ok &= save(folder, "5-dados-rolando");
+    run_for(500);
+    turn(4);
+    for (int i = 0; i < 4; i++) {
+        tap(180, 160);
+        run_for(700);
+    }
+    ok &= save(folder, "5-dados-d20");
+    for (int i = 0; i < 6; i++) {
+        turn(1);
+        tap(180, 160);
+        run_for(700);
+        char name[24];
+        snprintf(name, sizeof(name), "5-dados-%d", i);
+        ok &= save(folder, name);
+    }
+    tap(180, 308);
+    run_for(2000);  /* the Home forgets the last choice */
+    turn(4);
+    tap(180, 318);
     turn(1);
     ok &= save(folder, "6-ajustes");
     tap(180, 160);

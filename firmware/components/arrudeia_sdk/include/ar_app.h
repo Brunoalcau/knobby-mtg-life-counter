@@ -81,6 +81,10 @@ bool ar_app_motion(int *x, int *y, int *z);
 /* A tone at the volume the person chose. Returns at once. */
 void ar_app_sound(int frequency_hz, int duration_ms);
 
+/* A number from 0 to count - 1, all equally likely. For games, not for secrets.
+ * 0 when count is less than 1. */
+int ar_app_random(int count);
+
 /* Controls the music of the phone or computer paired by Bluetooth. Needs
  * AR_PERMISSION_MEDIA. False if the key was not sent. */
 typedef enum {

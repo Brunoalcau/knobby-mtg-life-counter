@@ -47,6 +47,9 @@ ar_part_state_t ar_hal_part(ar_part_t part);
 /* Monotonic clock. */
 uint32_t ar_hal_millis(void);
 
+/* Every value of 32 bits is equally likely. */
+uint32_t ar_hal_random(void);
+
 /* Why the device started this time. */
 typedef enum {
     AR_RESTART_NORMAL,  /* turned on, or restarted on purpose */
