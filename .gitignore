@@ -20,7 +20,7 @@ arduino_debug/
 # ESP-IDF / ESP32
 sdkconfig
 sdkconfig.old
-sdkconfig.defaults
+managed_components/
 sdkconfig.*.bak
 esp-idf/build/
 idf_build/
@@ -38,8 +38,9 @@ idf_build/
 *.lst
 
 # IDE / editor metadata
-.vscode/
 .vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 .history/
 
 # OS files
@@ -67,6 +68,7 @@ build/libraries/
 node_modules/
 
 # Simulator
+firmware/build-sim/
 sim/build/
 sim/arrudeia_sim
 sim/arrudeia_sim_gui.exe
