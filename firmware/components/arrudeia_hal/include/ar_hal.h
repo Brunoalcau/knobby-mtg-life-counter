@@ -11,6 +11,7 @@
 
 typedef struct {
     const char *name;
+    const char *version;  /* of the system, as in "1.2.3"; from firmware/version.txt */
 } ar_board_info_t;
 
 const ar_board_info_t *ar_hal_board(void);

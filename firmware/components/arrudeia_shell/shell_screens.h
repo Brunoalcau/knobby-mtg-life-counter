@@ -8,6 +8,7 @@ extern const ar_screen_t shell_settings_screen;
 extern const ar_screen_t shell_brightness_screen;
 extern const ar_screen_t shell_rest_screen;
 extern const ar_screen_t shell_system_screen;
+extern const ar_screen_t shell_update_screen;
 extern const ar_screen_t shell_parts_screen;
 extern const ar_screen_t shell_sound_screen;
 extern const ar_screen_t shell_microphone_screen;

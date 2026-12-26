@@ -1,5 +1,4 @@
 #include "shell_screens.h"
-#include "ar_shell.h"
 #include "ar_app.h"
 #include "ar_hal.h"
 #include "ar_ui.h"
@@ -28,8 +27,9 @@ static void system_create(lv_obj_t *root, void *arg)
 {
     (void)arg;
     ar_ui_title(root, "Sistema");
-    lv_obj_align(ar_ui_label(root, "ArrudeiaOS " ARRUDEIA_VERSION, &ar_font_22, AR_COLOR_TEXT),
-                 LV_ALIGN_CENTER, 0, -62);
+    lv_obj_t *name = ar_ui_label(root, "", &ar_font_22, AR_COLOR_TEXT);
+    lv_label_set_text_fmt(name, "ArrudeiaOS %s", ar_hal_board()->version);
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, -62);
     details = ar_ui_label(root, "", &ar_font_16, AR_COLOR_MUTED);
     lv_obj_set_style_text_line_space(details, 10, 0);
     lv_obj_align(details, LV_ALIGN_CENTER, 0, 22);

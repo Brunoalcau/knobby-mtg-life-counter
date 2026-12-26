@@ -3,8 +3,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ARRUDEIA_VERSION "0.1.0"
-
 /* Call once, after LVGL, the display and the apps are registered. */
 void ar_shell_start(void);
 

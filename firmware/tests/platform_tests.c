@@ -8,11 +8,13 @@
 #include "ar_app.h"
 #include "ar_event.h"
 #include "ar_health.h"
+#include "ar_hal_update.h"
 #include "ar_hal_wifi.h"
 #include "ar_icons.h"
 #include "ar_nav.h"
 #include "ar_shell.h"
 #include "ar_storage.h"
+#include "ar_version.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -298,6 +300,17 @@ static void test_new_version_must_prove_itself(void)
     sim_now_ms += 1;
     ar_health_process();
     CHECK(!sim_version_on_trial);
+}
+
+static void test_only_later_versions_are_newer(void)
+{
+    static const char *const refused[] = {"", "1", "1.2", "1.2.3.4", "1.2.x", "v1.2.4", "1.2.4 ", "-1.2.4",
+                                          "1.2.4-beta", "1..4", "1.2.99999999999"};
+
+    CHECK(ar_version_newer("0.1.1", "0.1.0") && ar_version_newer("0.10.0", "0.9.9") && ar_version_newer("1.0.0", "0.99.99"));
+    CHECK(!ar_version_newer("0.1.0", "0.1.0") && !ar_version_newer("0.9.9", "0.10.0") && !ar_version_newer("1.9.9", "2.0.0"));
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) CHECK(!ar_version_newer(refused[i], "0.0.0"));
+    CHECK(!ar_version_newer(NULL, "0.0.0") && !ar_version_newer("1.0.0", NULL) && !ar_version_newer("1.0.0", "dev"));
 }
 
 static void test_boot_reaches_home(void)
@@ -1047,6 +1060,99 @@ static void type_on_keyboard(const char *text)
     }
 }
 
+static void open_update(void)
+{
+    tap_item(ITEM_SETTINGS);
+    turn(6);  /* further down the list */
+    run_for(500);
+    tap_text("Atualização");
+    CHECK(at("update"));
+}
+
+static ar_update_state_t update_state(void)
+{
+    ar_update_status_t status;
+    ar_hal_update_status(&status);
+    return status.state;
+}
+
+static void test_update(void)
+{
+    int32_t saved = 0;
+
+    /* A version that cannot check signatures offers nothing to tap. */
+    sim_update_supported = false;
+    open_update();
+    CHECK(at("update") && sees("Não disponível") && !sees("Procurar"));
+    leave_setting();
+    sim_update_supported = true;
+
+    /* Nothing is looked for by itself. */
+    open_update();
+    CHECK(sees("Sem Wi-Fi") && !sees("Procurar"));
+    ar_hal_wifi_enable(true);
+    ar_hal_wifi_connect("Praça Livre", "");
+    run_for(1500);
+    CHECK(sees("Versão 0.1.0") && sees("Procurar") && update_state() == AR_UPDATE_IDLE);
+
+    sim_update_offer = NULL;
+    tap_text("Procurar");
+    CHECK(sees("Procurando...") && !sees("Procurar"));
+    run_for(1200);
+    CHECK(sees("Tudo em dia"));
+
+    sim_update_offer = "0.2.0";
+    sim_update_failure = AR_UPDATE_FAILURE_CONNECTION;
+    tap_text("Procurar");
+    run_for(1200);
+    CHECK(sees("Falha na conexão"));
+    sim_update_failure = -1;
+    tap_text("Tentar de novo");
+    run_for(1200);
+    CHECK(sees("Nova versão") && sees("Versão 0.2.0\nA sua é a 0.1.0"));
+
+    /* It can be cancelled, and goes on while the person does something else. */
+    tap_text("Baixar");
+    run_for(2000);
+    CHECK(sees("Baixando a versão 0.2.0"));
+    tap_text("Cancelar");
+    CHECK(sees("Nova versão") && update_state() == AR_UPDATE_AVAILABLE);
+    tap_text("Baixar");
+    leave_setting();
+    run_for(5000);
+    CHECK(update_state() == AR_UPDATE_READY && sim_restarts == 0);
+    open_update();
+    CHECK(sees("Tudo pronto"));
+
+    /* What was just changed is saved before the restart. */
+    ar_storage_set("system", "probe", 7);
+    tap_text("Reiniciar");
+    CHECK(sim_restarts == 1 && ar_hal_store_read("system", "probe", &saved) && saved == 7);
+    leave_setting();
+    ar_hal_wifi_forget();
+    ar_hal_wifi_enable(false);
+    run_for(300);
+}
+
+static void test_refused_update(void)
+{
+    ar_hal_wifi_enable(true);
+    ar_hal_wifi_connect("Praça Livre", "");
+    run_for(1500);
+    open_update();
+    tap_text("Procurar");
+    run_for(1200);
+    sim_update_failure = AR_UPDATE_FAILURE_REFUSED;
+    tap_text("Baixar");
+    run_for(5000);
+    CHECK(sees("Versão recusada") && !sees("Reiniciar"));
+    sim_update_failure = -1;
+    leave_setting();
+    ar_hal_wifi_forget();
+    ar_hal_wifi_enable(false);
+    run_for(300);
+}
+
 static void test_wifi(void)
 {
     int32_t saved = 0;
@@ -1312,6 +1418,7 @@ int main(void)
     test_registry();
     test_safe_mode();
     test_new_version_must_prove_itself();
+    test_only_later_versions_are_newer();
     test_boot_reaches_home();
     test_home_knob_opens();
     test_home_icons_can_move();
@@ -1332,6 +1439,8 @@ int main(void)
     test_display_rests();
     test_failed_write_is_retried();
     test_wifi();
+    test_update();
+    test_refused_update();
     test_diagnostics();
     test_demo_100_times();
     puts("all platform tests passed");

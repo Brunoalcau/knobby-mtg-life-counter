@@ -31,6 +31,9 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 # An update that does not run well for a while is undone by the bootloader.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# The secure connection to the update server uses the larger memory.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
 # Keep evidence of a crash.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 

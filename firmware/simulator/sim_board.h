@@ -61,3 +61,9 @@ extern ar_card_state_t sim_card;  /* what a check will find */
 #define SIM_WIFI_PASSWORD "arrudeia1"
 
 void sim_board_start(void);
+
+/* Updates. A NULL offer: nothing newer. */
+extern bool sim_update_supported;
+extern const char *sim_update_offer;
+extern int sim_update_failure;  /* ar_update_failure_t of the next step, or -1 */
+extern int sim_restarts;

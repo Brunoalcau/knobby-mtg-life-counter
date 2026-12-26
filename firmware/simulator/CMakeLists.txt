@@ -54,7 +54,7 @@ add_subdirectory("${FIRMWARE}/apps/dice" dice)
 add_subdirectory("${FIRMWARE}/apps/media" media)
 
 # The desktop "board".
-add_library(sim_board OBJECT sim_board.c sim_wifi.c sim_devices.c)
+add_library(sim_board OBJECT sim_board.c sim_wifi.c sim_devices.c sim_update.c)
 target_link_libraries(sim_board PUBLIC lvgl arrudeia_hal)
 
 add_executable(platform_tests "${FIRMWARE}/tests/platform_tests.c")

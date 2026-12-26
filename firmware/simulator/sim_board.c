@@ -35,7 +35,7 @@ sim_store_t *sim_store = &own_store;
 
 const ar_board_info_t *ar_hal_board(void)
 {
-    static const ar_board_info_t info = {.name = "Simulador"};
+    static const ar_board_info_t info = {.name = "Simulador", .version = "0.1.0"};
     return &info;
 }
 

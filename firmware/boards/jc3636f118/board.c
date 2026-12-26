@@ -6,6 +6,7 @@
 #include "ar_hal_wifi.h"
 
 #include "driver/ledc.h"
+#include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -36,7 +37,8 @@ static ar_part_state_t parts[AR_PART_COUNT] = {
 
 const ar_board_info_t *ar_hal_board(void)
 {
-    static const ar_board_info_t info = {.name = "JC3636F118"};
+    static ar_board_info_t info = {.name = "JC3636F118"};
+    info.version = esp_app_get_description()->version;
     return &info;
 }
 

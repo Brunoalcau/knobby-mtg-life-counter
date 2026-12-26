@@ -92,7 +92,8 @@ O sistema não muda. A API está em [ar_app.h](components/arrudeia_sdk/include/a
 - Microfone, cartão SD, tensão e teclas do controle de mídia: falta conferir na placa. O pareamento funcionou nela.
 - O Bluetooth serve só como controle de mídia. O cartão SD é só verificado. A bateria mostra a tensão, sem porcentagem.
 - As chaves dos aparelhos pareados ficam na Flash sem cifra, como a senha do Wi-Fi.
-- Sem conexão entre aparelhos, OTA e economia de energia além de apagar a tela. São as próximas fases.
+- Sem conexão entre aparelhos e economia de energia além de apagar a tela. São as próximas fases.
+- Atualização por Wi-Fi ainda não testada na placa. Vem desligada: precisa de uma chave e de um endereço (`scripts/setup-updates.sh`).
 - Um corte de energia pode perder os últimos 2 segundos de ajustes. Cada ajuste volta com o valor antigo ou o novo, nunca pela metade; testado só no simulador.
 
 ## Origem do código

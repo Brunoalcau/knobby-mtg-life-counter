@@ -7,6 +7,7 @@
  *   --full and --safe also work with --shots DIR */
 
 #include "sim_board.h"
+#include "ar_hal_update.h"
 
 #include "apps.h"
 #include "ar_app.h"
@@ -112,6 +113,38 @@ static bool save(const char *folder, const char *name)
     SDL_FreeSurface(surface);
     if (!saved) fprintf(stderr, "cannot save %s: %s\n", path, SDL_GetError());
     return saved;
+}
+
+/* From the settings, with Wi-Fi on. */
+static bool save_update_shots(const char *folder)
+{
+    bool ok = true;
+
+    turn(-10);
+    turn(5);
+    run_for(500);
+    tap_text("Atualização");
+    ok &= save(folder, "9-atualizacao-1");
+    tap_text("Procurar");
+    run_for(1200);
+    ok &= save(folder, "9-atualizacao-2-nova");
+    tap_text("Baixar");
+    run_for(1700);
+    ok &= save(folder, "9-atualizacao-3-baixando");
+    sim_update_failure = AR_UPDATE_FAILURE_REFUSED;
+    run_for(3000);
+    ok &= save(folder, "9-atualizacao-4-recusada");
+    sim_update_failure = -1;
+    tap_text("Tentar de novo");
+    run_for(1200);
+    tap_text("Baixar");
+    run_for(4500);
+    ok &= save(folder, "9-atualizacao-5-pronta");
+    sim_update_supported = false;
+    run_for(300);
+    ok &= save(folder, "9-atualizacao-0-sem-suporte");
+    tap(180, 308);
+    return ok;
 }
 
 /* From the settings and back to them. */
@@ -229,6 +262,7 @@ static int save_shots(const char *folder)
     turn(-10);
     run_for(500);
     ok &= save_wifi_shots(folder);
+    ok &= save_update_shots(folder);
     turn(10);
     run_for(500);
     tap_text("Diagnóstico");

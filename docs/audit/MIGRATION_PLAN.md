@@ -215,7 +215,13 @@ O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O b
 
 - **Feito:** volta automática. Uma versão instalada por atualização fica em teste por 30 s de uso. Se a placa reiniciar antes disso, por erro ou por ser desligada, o bootloader volta à versão anterior. Gravar pelo cabo não entra em teste.
 - Testado só o lado da plataforma, no simulador. **Falta provar na placa**, instalando uma versão que trava de propósito.
-- **Falta:** baixar, conferir a assinatura, tela de atualização e servidor.
+- **Feito, só no simulador:** tela em Ajustes, Atualização: procurar, baixar com porcentagem, cancelar e reiniciar. O aparelho só procura quando a pessoa toca. Ajustes pendentes são salvos antes de reiniciar.
+- **Compila para a placa, sem teste nela:** baixar por HTTPS, recusar outro produto ou versão que não seja mais nova e conferir a assinatura antes de escolher a versão baixada.
+- Sem chave e endereço configurados, a tela mostra "Não disponível". Esse é o padrão do repositório. `scripts/setup-updates.sh` liga os dois só no computador de quem publica.
+- **Só chave RSA de 3072 bits.** Em 26/12/2026 uma compilação de teste com chave ECDSA terminou sem erro, mas conferindo RSA: pela documentação do ESP-IDF, o app não passaria na própria conferência e reiniciaria sem parar. Não chegou à placa. O script agora recusa outra chave.
+- Quem perde a chave não publica mais atualizações: cada aparelho precisaria ser gravado pelo cabo.
+- **LGPD:** o aparelho não envia nome nem identificador. O servidor vê o endereço IP, como em qualquer acesso.
+- **Falta provar na placa:** atualização boa, download interrompido, arquivo com outra assinatura e versão que trava.
 - O ESP-IDF confere a assinatura do app sem Secure Boot e sem eFuse. Isso protege a atualização pela rede, mas não contra quem tem a placa e um cabo.
 - **Decisões do dono:** onde hospedar os arquivos e onde guardar a chave de assinatura (nunca no repositório).
 

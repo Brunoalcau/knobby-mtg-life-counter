@@ -7,6 +7,7 @@ idf_component_register(
         "shell_brightness.c"
         "shell_rest.c"
         "shell_system.c"
+        "shell_update.c"
         "shell_parts.c"
         "shell_sound.c"
         "shell_microphone.c"
