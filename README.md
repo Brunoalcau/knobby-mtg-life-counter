@@ -1,4 +1,4 @@
-# 🟢 Knobby Life Counter 
+# 🟢 ArrudeiaOS 
 
 This is a non-commercial hobby project. Contributors are not associated with any company.
 
@@ -19,7 +19,7 @@ Features/intended use:
 
 ## 🛠️ Installation
 
-Go to https://knobby-mtg.github.io/knobby-mtg-life-counter/ to install the latest release with a compatible browser.
+Install a release from this repository with a Web Serial compatible browser. The GitHub Pages installer is published by the release workflow.
 
 > [!Warning]
 > Installation is at your own risk, we take no responsiblity for failed installations or devices.
@@ -28,7 +28,7 @@ Go to https://knobby-mtg.github.io/knobby-mtg-life-counter/ to install the lates
 
 Swipe inward from any edge on a player screen to open the menu, and swipe down or in from the right edge to close a menu or go back.
 
-For how-to guides and additional documentation, see the [wiki](https://github.com/knobby-mtg/knobby-mtg-life-counter/wiki).
+Swipe and menu behavior stay the same as the circular 360×360 layout this tree started from.
 
 ## ⚙️ Hardware
 
@@ -51,7 +51,7 @@ All build commands run from the repo root:
 
 ```bash
 # First time: install Arduino cores and libraries
-# Pins esp32:esp32@3.3.5; an unpinned core install currently pulls 4.x and fails to compile.
+# Pins esp32:esp32@4.0.0, lvgl@9.6.1, and the matching display libraries.
 make firmware-deps
 
 # Compile firmware for ESP32-S3
@@ -74,11 +74,11 @@ make screenshot ARGS="--screen 4p --life 200,30,40,15 --names Alice,Bob,Charlie,
 make generate-matrix
 ```
 
-Run `sim/knobby_sim --help` for all CLI options. See [sim/screenshots/README.md](sim/screenshots/README.md) for details.
+Run `sim/arrudeia_sim --help` for all CLI options. See [sim/screenshots/README.md](sim/screenshots/README.md) for details.
 
 ## 🕹️ Simulators
 
-You can test the Knobby interface on your PC or in a browser without hardware. 
+You can test the ArrudeiaOS interface on your PC or in a browser without hardware. 
 Both **`make`** commands and **`./*.sh`** scripts are provided for convenience.
 
 ### Web Simulator (WASM) 🌐
@@ -89,7 +89,7 @@ Runs the **actual C firmware** compiled to WebAssembly directly in the browser.
 *Open [http://localhost:8000/sim/index.html](http://localhost:8000/sim/index.html) after starting the server.*
 
 > [!Note]
-> A pre-compiled `knobby_web.wasm` is already included. You only need to install Emscripten if you want to recompile from source.
+> A pre-compiled `arrudeia_web.wasm` is already included. You only need to install Emscripten if you want to recompile from source.
 
 #### Installing Emscripten (for recompilation)
 ```sh

@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 18 px
  * Bpp: 4
- * Opts: --font .tmp\mana-font\mana.ttf -r 0xE618 --size 18 --bpp 4 --format lvgl --lv-include lvgl.h -o knobby\mana_poison_icon_bold_16.c --lv-font-name mana_poison_icon_bold_16 --no-compress
+ * Opts: --font .tmp\mana-font\mana.ttf -r 0xE618 --size 18 --bpp 4 --format lvgl --lv-include lvgl.h -o arrudeia\mana_poison_icon_bold_16.c --lv-font-name mana_poison_icon_bold_16 --no-compress
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
@@ -118,6 +118,7 @@ lv_font_t mana_poison_icon_bold_16 = {
     .underline_position = 0,
     .underline_thickness = 0,
 #endif
+    .static_bitmap = 1,
     .dsc = &font_dsc,          /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
 #if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
     .fallback = NULL,

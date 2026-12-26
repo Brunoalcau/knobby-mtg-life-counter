@@ -3,13 +3,13 @@
 
 #include <stdint.h>
 
-/* Table Sync: mirrors the whole game state between Knobby devices over
+/* Table Sync: mirrors the whole game state between ArrudeiaOS devices over
    ESP-NOW. Every packet carries a full state snapshot with a per-player
    Lamport version; receivers adopt a player's block iff its version is
    newer (ties broken by sender MAC), so lost packets self-heal on the
    next broadcast and devices converge instead of diverging.
 
-   The radio side lives in knobby/knobby_net.cpp (firmware only); the
+   The radio side lives in arrudeia/arrudeia_net.cpp (firmware only); the
    simulator links the no-op bridges in sim/sim_stubs.c. The state
    builders/appliers live in game.c and must only run on the main
    (LVGL) task. */
@@ -72,7 +72,7 @@ typedef enum {
     NET_SYNC_IN_GAME,
 } net_sync_status_t;
 
-/* Radio bridges: knobby_net.cpp on firmware, sim_stubs.c in the sim.
+/* Radio bridges: arrudeia_net.cpp on firmware, sim_stubs.c in the sim.
    start/join return nonzero if the radio came up. net_sync_send_reply
    is the rate-limited variant for anti-entropy answers (a reply can
    itself trigger a reply, so it must not be storm-capable). */

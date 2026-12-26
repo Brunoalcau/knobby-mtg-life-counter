@@ -54,7 +54,7 @@ cd sim && make clean && make && ./generate_matrix.sh
 
 3. Run `./generate_fonts.sh` to produce the `.c` file.
 
-4. Declare the font in `knobby/lv_conf.h` under `LV_FONT_CUSTOM_DECLARE`:
+4. Declare the font in `arrudeia/lv_conf.h` under `LV_FONT_CUSTOM_DECLARE`:
 
    ```c
    #define LV_FONT_CUSTOM_DECLARE \

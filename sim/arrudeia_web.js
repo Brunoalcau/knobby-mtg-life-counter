@@ -332,7 +332,7 @@ function abort(what) {
 var wasmBinaryFile;
 
 function findWasmBinary() {
-  return locateFile('knobby_web.wasm');
+  return locateFile('arrudeia_web.wasm');
 }
 
 function getBinarySync(file) {

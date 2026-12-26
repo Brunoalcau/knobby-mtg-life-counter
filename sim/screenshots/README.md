@@ -89,14 +89,14 @@ make screenshot ARGS="--screen battery --battery-voltage 3.55"
 make screenshot ARGS="--screen main --outdir /tmp --output my_screenshot.png"
 ```
 
-Run `sim/knobby_sim --help` for the full list of options.
+Run `sim/arrudeia_sim --help` for the full list of options.
 
 ## Updating the Matrix
 
 To add new screenshots to `generate_matrix.sh`, use the `shot` helper function:
 
 ```bash
-# shot <filename> [knobby_sim args...]
+# shot <filename> [arrudeia_sim args...]
 shot "my_new_screen.png" --screen 4p --track 4 --life 100,200,300,400
 ```
 

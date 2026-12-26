@@ -3,7 +3,6 @@
 
 #include "pincfg.h"
 #include <lvgl.h>
-#include <ESP_IOExpander_Library.h>
 #include <ESP_Panel_Library.h>
 // #include "bidi_switch_knob.h"
 #include "knob.h"
@@ -20,7 +19,7 @@
 
 #define STAGE_BOUNCE_ROWS 72
 
-static lv_color_t *disp_draw_buf;
+static uint16_t *disp_draw_buf;
 /* PSRAM full-frame staging: rendered bands are assembled here and pushed
    to the panel back-to-back at SPI speed on the frame's last band, so the
    GRAM write is one fast wipe instead of a render-paced band-by-band
@@ -28,11 +27,10 @@ static lv_color_t *disp_draw_buf;
    bounces through disp_draw_buf in synchronous chunks — safe because the
    last band is already staged, leaving the render buffer unused until the
    flush returns. NULL = staging unavailable, per-band pushes as before. */
-static lv_color_t *frame_stage;
+static uint16_t *frame_stage;
 static int stage_dirty_y1;
 static int stage_dirty_y2;
-static lv_disp_draw_buf_t draw_buf;
-static lv_disp_drv_t disp_drv;
+static lv_display_t *display;
 static lv_indev_t *indev_touchpad;
 static ESP_PanelLcd *lcd = NULL;
 static ESP_PanelTouch *touch = NULL;
@@ -235,9 +233,10 @@ const esp_lcd_panel_vendor_init_cmd_t lcd_init_cmd[] = {
 
 #define TFT_SPI_FREQ_HZ (50 * 1000 * 1000)
 
-static void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p)
+static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-  ESP_PanelLcd *lcd = (ESP_PanelLcd *)disp->user_data;
+  ESP_PanelLcd *lcd = (ESP_PanelLcd *)lv_display_get_user_data(disp);
+  uint16_t *color_p = (uint16_t *)px_map;
 
   if (frame_stage != NULL) {
     const int w = area->x2 - area->x1 + 1;
@@ -245,13 +244,13 @@ static void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t
 
     for (y = area->y1; y <= area->y2; y++) {
       memcpy(&frame_stage[y * SCREEN_RES_HOR + area->x1],
-             &color_p[(y - area->y1) * w], (size_t)w * sizeof(lv_color_t));
+             &color_p[(y - area->y1) * w], (size_t)w * sizeof(uint16_t));
     }
     if (area->y1 < stage_dirty_y1) stage_dirty_y1 = area->y1;
     if (area->y2 > stage_dirty_y2) stage_dirty_y2 = area->y2;
 
-    if (!lv_disp_flush_is_last(disp)) {
-      lv_disp_flush_ready(disp);
+    if (!lv_display_flush_is_last(disp)) {
+      lv_display_flush_ready(disp);
       return;
     }
 
@@ -268,11 +267,11 @@ static void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t
         int ch = y2 - cy + 1;
         if (ch > STAGE_BOUNCE_ROWS) ch = STAGE_BOUNCE_ROWS;
         memcpy(disp_draw_buf, &frame_stage[cy * SCREEN_RES_HOR],
-               (size_t)ch * SCREEN_RES_HOR * sizeof(lv_color_t));
+               (size_t)ch * SCREEN_RES_HOR * sizeof(uint16_t));
         lcd->drawBitmap(0, cy, SCREEN_RES_HOR, ch,
                         (const uint8_t *)disp_draw_buf, 1000);
       }
-      lv_disp_flush_ready(disp);
+      lv_display_flush_ready(disp);
     }
     return;
   }
@@ -281,14 +280,14 @@ static void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t
                        area->y2 - area->y1 + 1, (const uint8_t *)color_p)) {
     /* No transfer was queued, so onRefreshFinishCallback will never fire to
        release LVGL — release it here to avoid a permanent flush stall. */
-    lv_disp_flush_ready(disp);
+    lv_display_flush_ready(disp);
   }
 }
 
 IRAM_ATTR bool onRefreshFinishCallback(void *user_data)
 {
-  lv_disp_drv_t *drv = (lv_disp_drv_t *)user_data;
-  lv_disp_flush_ready(drv);
+  lv_display_t *disp = (lv_display_t *)user_data;
+  lv_display_flush_ready(disp);
   return false;
 }
 
@@ -385,9 +384,9 @@ static bool check_swipe(int cur_x, int cur_y)
   return true;
 }
 
-static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
+static void touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
-  ESP_PanelTouch *tp = (ESP_PanelTouch *)indev_drv->user_data;
+  ESP_PanelTouch *tp = (ESP_PanelTouch *)lv_indev_get_user_data(indev);
   ESP_PanelTouchPoint point;
 
   if (!touch_irq_pending && !tp_tracking) {
@@ -465,14 +464,13 @@ static lv_indev_t *indev_init(ESP_PanelTouch *tp)
   {
     printf("getHandle failed");
   }
-  static lv_indev_drv_t indev_drv_tp;
-  lv_indev_drv_init(&indev_drv_tp);
-  indev_drv_tp.type = LV_INDEV_TYPE_POINTER;
-  indev_drv_tp.read_cb = touchpad_read;
-  indev_drv_tp.user_data = (void *)tp;
-  indev_drv_tp.long_press_time = 500;
-  indev_drv_tp.long_press_repeat_time = 250;
-  return lv_indev_drv_register(&indev_drv_tp);
+  lv_indev_t *indev = lv_indev_create();
+  lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(indev, touchpad_read);
+  lv_indev_set_user_data(indev, (void *)tp);
+  lv_indev_set_long_press_time(indev, 500);
+  lv_indev_set_long_press_repeat_time(indev, 250);
+  return indev;
 }
 
 void scr_lvgl_init()
@@ -482,7 +480,7 @@ void scr_lvgl_init()
       .duty_resolution = LEDC_TIMER_10_BIT,
       .timer_num = LEDC_TIMER_0,
       .freq_hz = 5000,
-      .clk_cfg = LEDC_USE_RTC8M_CLK};
+      .clk_cfg = LEDC_USE_RC_FAST_CLK};
   ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
 
   ledc_channel_config_t ledc_channel = {
@@ -536,33 +534,32 @@ void scr_lvgl_init()
   }
   size_t lv_cache_rows = STAGE_BOUNCE_ROWS;
 
-  disp_draw_buf = (lv_color_t *)heap_caps_malloc(lv_cache_rows * SCREEN_RES_HOR * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  disp_draw_buf = (uint16_t *)heap_caps_malloc(lv_cache_rows * SCREEN_RES_HOR * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (disp_draw_buf == NULL) {
     /* Every flush writes through this buffer; a NULL here would crash on the
        first render. frame_stage has a fallback, but this one is mandatory. */
     Serial.printf("FATAL: display draw buffer alloc failed\n");
     while (1) { delay(1000); }
   }
-  frame_stage = (lv_color_t *)heap_caps_malloc(
-      SCREEN_RES_VER * SCREEN_RES_HOR * sizeof(lv_color_t),
+  frame_stage = (uint16_t *)heap_caps_malloc(
+      SCREEN_RES_VER * SCREEN_RES_HOR * sizeof(uint16_t),
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   stage_dirty_y1 = SCREEN_RES_VER;
   stage_dirty_y2 = -1;
   lv_init();
-  lv_disp_draw_buf_init(&draw_buf, disp_draw_buf, NULL, SCREEN_RES_HOR * lv_cache_rows);
+  lv_tick_set_cb(millis);
 
-  lv_disp_drv_init(&disp_drv);
-  disp_drv.hor_res = SCREEN_RES_HOR;
-  disp_drv.ver_res = SCREEN_RES_VER;
-  disp_drv.flush_cb = my_disp_flush;
-  disp_drv.draw_buf = &draw_buf;
-  disp_drv.user_data = (void *)lcd;
-  lv_disp_t *disp = lv_disp_drv_register(&disp_drv);
+  display = lv_display_create(SCREEN_RES_HOR, SCREEN_RES_VER);
+  lv_display_set_flush_cb(display, my_disp_flush);
+  lv_display_set_buffers(display, disp_draw_buf, NULL,
+                         lv_cache_rows * SCREEN_RES_HOR * sizeof(uint16_t),
+                         LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565_SWAPPED);
+  lv_display_set_user_data(display, (void *)lcd);
 
   if (lcd->getBus()->getType() != ESP_PANEL_BUS_TYPE_RGB)
   {
-    // lcd->attachRefreshFinishCallback(onRefreshFinishCallback, (void *)disp->driver);attachDrawBitmapFinishCallback
-    lcd->attachDrawBitmapFinishCallback(onRefreshFinishCallback, (void *)disp->driver);
+    lcd->attachDrawBitmapFinishCallback(onRefreshFinishCallback, (void *)display);
   }
   indev_touchpad = indev_init(touch);
 

@@ -1,4 +1,4 @@
-# Knobby Screenshot Simulator
+# ArrudeiaOS Screenshot Simulator
 # Requires: gcc, LVGL installed via arduino-cli (see CONTRIBUTING.md)
 
 # Include configuration for paths
@@ -9,18 +9,18 @@ LLVM_BIN  ?=
 LVGL_PATH ?= $(HOME)/Arduino/libraries/lvgl
 PYTHON    ?= python3
 
-KNOBBY    := ../knobby
+ARRUDEIA    := ../arrudeia
 BUILD     := build
-BIN       := knobby_sim
+BIN       := arrudeia_sim
 
 ifeq ($(OS),Windows_NT)
     SDL2_ROOT   := SDL2/x86_64-w64-mingw32
-    BIN_GUI     := knobby_sim_gui.exe
+    BIN_GUI     := arrudeia_sim_gui.exe
     CC          ?= $(LLVM_BIN)/clang.exe
     SDL_CFLAGS  := -I$(SDL2_ROOT)/include
     SDL_LDFLAGS := -L$(SDL2_ROOT)/lib -lSDL2main -lSDL2
 else
-    BIN_GUI     := knobby_sim_gui
+    BIN_GUI     := arrudeia_sim_gui
     CC          ?= gcc
     SDL_CFLAGS  := $(shell pkg-config --cflags sdl2 2>/dev/null)
     SDL_LDFLAGS := $(shell pkg-config --libs sdl2 2>/dev/null || echo "-lSDL2")
@@ -28,7 +28,7 @@ endif
 
 CFLAGS    := -Wall -Wno-unused-function \
              -DLV_CONF_INCLUDE_SIMPLE -DSIMULATOR=1 \
-             -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src \
+             -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(ARRUDEIA) -I$(ARRUDEIA)/src \
              -O2 -g -MMD -MP
 
 LDFLAGS   := -lm
@@ -39,11 +39,11 @@ GUI_LDFLAGS := $(SDL_LDFLAGS) $(LDFLAGS)
 
 # ---- Source files ----
 
-# Top-level knobby files
-KNOBBY_TOP_SRCS := $(KNOBBY)/knob.c $(KNOBBY)/board_pins.c
+# Top-level arrudeia files
+ARRUDEIA_TOP_SRCS := $(ARRUDEIA)/knob.c $(ARRUDEIA)/board_pins.c
 
 # Source files in src/
-KNOBBY_SRC_SRCS := $(addprefix $(KNOBBY)/src/, \
+ARRUDEIA_SRC_SRCS := $(addprefix $(ARRUDEIA)/src/, \
 	ui_1p.c ui_mp.c ui_player_menu.c settings.c \
 	intro.c timer.c game.c damage_log.c \
 	game_mode.c rename.c dice.c hw.c storage.c mana.c)
@@ -55,10 +55,10 @@ SIM_SRCS := sim_main.c sim_stubs.c
 rwildcard = $(wildcard $1$2) $(foreach d,$(wildcard $1*),$(call rwildcard,$d/,$2))
 LVGL_SRCS := $(call rwildcard,$(LVGL_PATH)/src/,*.c)
 
-FONT_SRCS := $(wildcard $(KNOBBY)/src/fonts/*.c)
+FONT_SRCS := $(wildcard $(ARRUDEIA)/src/fonts/*.c)
 
-ALL_SRCS := $(SIM_SRCS) $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
-ALL_SRCS_GUI := sim_sdl2.c sim_stubs.c $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
+ALL_SRCS := $(SIM_SRCS) $(ARRUDEIA_TOP_SRCS) $(ARRUDEIA_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
+ALL_SRCS_GUI := sim_sdl2.c sim_stubs.c $(ARRUDEIA_TOP_SRCS) $(ARRUDEIA_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
 
 # Object files — flatten into build/ using path-mangled names
 obj_name = $(BUILD)/$(subst :,_COL_,$(subst /,__,$(subst ..,UP,$(1:.c=.o))))
@@ -82,8 +82,8 @@ $(BIN_GUI): $(ALL_OBJS_GUI)
 	$(CC) $(ALL_OBJS_GUI) -o $@ $(GUI_LDFLAGS)
 
 web:
-	$(PYTHON) gen_web_sources.py $(LVGL_PATH) $(KNOBBY)
-	$(EMCC) $(CFLAGS) -o knobby_web.js @web_sources.txt \
+	$(PYTHON) gen_web_sources.py $(LVGL_PATH) $(ARRUDEIA)
+	$(EMCC) $(CFLAGS) -o arrudeia_web.js @web_sources.txt \
 		-s USE_SDL=2 -s WASM=1 \
 		-s INITIAL_MEMORY=33554432 \
 		-s EXPORTED_RUNTIME_METHODS='["ccall", "cwrap"]'

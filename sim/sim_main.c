@@ -29,13 +29,12 @@
 #define SCREEN_H 360
 
 /* ---- Framebuffer ---- */
-static lv_color_t framebuffer[SCREEN_W * SCREEN_H];
-static lv_color_t draw_buf_data[SCREEN_W * 72];
-static lv_disp_draw_buf_t draw_buf;
-static lv_disp_drv_t disp_drv;
+static uint16_t framebuffer[SCREEN_W * SCREEN_H];
+static uint16_t draw_buf_data[SCREEN_W * 72];
 
-static void sim_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)
+static void sim_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
+    uint16_t *color_p = (uint16_t *)px_map;
     int x, y;
     for (y = area->y1; y <= area->y2; y++) {
         for (x = area->x1; x <= area->x2; x++) {
@@ -49,7 +48,7 @@ static void sim_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *
             }
         }
     }
-    lv_disp_flush_ready(drv);
+    lv_display_flush_ready(disp);
 }
 
 static int save_screenshot_png(const char *filename)
@@ -75,10 +74,10 @@ static int save_screenshot_png(const char *filename)
                     rgb[idx * 3 + 1] = 0xE0;
                     rgb[idx * 3 + 2] = 0xE0;
                 } else {
-                    lv_color_t c = framebuffer[idx];
-                    rgb[idx * 3 + 0] = (uint8_t)((c.ch.red * 255) / 31);
-                    rgb[idx * 3 + 1] = (uint8_t)((c.ch.green * 255) / 63);
-                    rgb[idx * 3 + 2] = (uint8_t)((c.ch.blue * 255) / 31);
+                    uint16_t c = framebuffer[idx];
+                    rgb[idx * 3 + 0] = (uint8_t)((((c >> 11) & 0x1F) * 255) / 31);
+                    rgb[idx * 3 + 1] = (uint8_t)((((c >> 5) & 0x3F) * 255) / 63);
+                    rgb[idx * 3 + 2] = (uint8_t)(((c & 0x1F) * 255) / 31);
                 }
             }
         }
@@ -218,7 +217,7 @@ static int nav_dynamic_settings(const char *name)
 /* ---- Usage ---- */
 static void print_usage(void)
 {
-    printf("Usage: knobby_sim [options]\n"
+    printf("Usage: arrudeia_sim [options]\n"
            "\nScreen selection:\n"
            "  --screen <name>        Screen to capture (default: main)\n"
            "  (use generate_matrix.sh to screenshot all screens)\n"
@@ -505,13 +504,14 @@ int main(int argc, char *argv[])
     /* Initialize */
     board_detect();
     lv_init();
-    lv_disp_draw_buf_init(&draw_buf, draw_buf_data, NULL, SCREEN_W * 72);
-    lv_disp_drv_init(&disp_drv);
-    disp_drv.hor_res = SCREEN_W;
-    disp_drv.ver_res = SCREEN_H;
-    disp_drv.flush_cb = sim_flush_cb;
-    disp_drv.draw_buf = &draw_buf;
-    lv_disp_drv_register(&disp_drv);
+    lv_tick_set_cb(sim_millis);
+    {
+        lv_display_t *disp = lv_display_create(SCREEN_W, SCREEN_H);
+        lv_display_set_flush_cb(disp, sim_flush_cb);
+        lv_display_set_buffers(disp, draw_buf_data, NULL, sizeof(draw_buf_data),
+                               LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    }
 
     knob_gui();
 

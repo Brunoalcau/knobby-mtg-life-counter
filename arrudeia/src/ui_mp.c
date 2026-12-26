@@ -1,4 +1,5 @@
 #include "ui_mp.h"
+#include "lvgl_private.h"
 #include "ui_player_menu.h"
 #include "ui_1p.h"
 #include "game.h"
@@ -446,7 +447,7 @@ static lv_color_t refresh_mp_panel(lv_obj_t *panel, lv_obj_t *life_lbl, lv_obj_t
        invalidates the whole panel, which on full-screen wedge panels means
        a full-screen redraw. (bg_opa is set once at build time.) */
     if (panel != NULL &&
-        lv_obj_get_style_bg_color(panel, LV_PART_MAIN).full != bg_color.full) {
+        !lv_color_eq(lv_obj_get_style_bg_color(panel, LV_PART_MAIN), bg_color)) {
         lv_obj_set_style_bg_color(panel, bg_color, 0);
     }
 
@@ -701,8 +702,8 @@ void select_kick_timer(void)
    mask (the arc widget's primitive), and hit-tested by angle so taps land
    on the right slice. This avoids rotating containers, whose transform
    layers would not fit in the LVGL heap. */
-static lv_draw_mask_angle_param_t wedge_mask_params[MULTIPLAYER_COUNT];
-static int16_t wedge_mask_ids[MULTIPLAYER_COUNT];
+/* LVGL 9 removed the public angle-mask stack. Each full-screen panel
+   paints its own pie slice with a triangle fan, then draws children. */
 
 static bool wedge_contains_angle(const mp_panel_spec_t *spec, int angle)
 {
@@ -723,17 +724,33 @@ static void event_wedge_panel(lv_event_t *e)
     spec = &mp_state.layout->panels[idx];
 
     if (code == LV_EVENT_COVER_CHECK) {
-        /* The wedge mask means this panel does not fully cover its
+        /* The wedge means this panel does not fully cover its
            rectangle, so siblings underneath must still be drawn. */
         lv_cover_check_info_t *info = lv_event_get_param(e);
         info->res = LV_COVER_RES_MASKED;
-    } else if (code == LV_EVENT_DRAW_MAIN_BEGIN) {
-        lv_draw_mask_angle_init(&wedge_mask_params[idx], WEDGE_CX, WEDGE_CY,
-                                spec->wedge_start, spec->wedge_end);
-        wedge_mask_ids[idx] = lv_draw_mask_add(&wedge_mask_params[idx], NULL);
-    } else if (code == LV_EVENT_DRAW_MAIN_END) {
-        /* Remove before children draw so labels are not clipped */
-        lv_draw_mask_remove_id(wedge_mask_ids[idx]);
+    } else if (code == LV_EVENT_DRAW_MAIN) {
+        lv_layer_t *layer = lv_event_get_layer(e);
+        lv_obj_t *panel = lv_event_get_target(e);
+        lv_draw_triangle_dsc_t tri;
+        int start = spec->wedge_start;
+        int end = spec->wedge_end;
+        int angle;
+
+        if (end <= start) end += 360;
+        lv_draw_triangle_dsc_init(&tri);
+        tri.color = lv_obj_get_style_bg_color(panel, LV_PART_MAIN);
+        tri.opa = lv_obj_get_style_bg_opa(panel, LV_PART_MAIN);
+        for (angle = start; angle < end; angle += 4) {
+            int next = angle + 4;
+            if (next > end) next = end;
+            tri.p[0].x = WEDGE_CX;
+            tri.p[0].y = WEDGE_CY;
+            tri.p[1].x = WEDGE_CX + wedge_polar((int16_t)lv_trigo_cos((int16_t)angle), 180);
+            tri.p[1].y = WEDGE_CY + wedge_polar((int16_t)lv_trigo_sin((int16_t)angle), 180);
+            tri.p[2].x = WEDGE_CX + wedge_polar((int16_t)lv_trigo_cos((int16_t)next), 180);
+            tri.p[2].y = WEDGE_CY + wedge_polar((int16_t)lv_trigo_sin((int16_t)next), 180);
+            lv_draw_triangle(layer, &tri);
+        }
     } else if (code == LV_EVENT_HIT_TEST) {
         lv_hit_test_info_t *info = lv_event_get_param(e);
         int dx = info->point->x - WEDGE_CX;
@@ -747,16 +764,19 @@ static void event_wedge_panel(lv_event_t *e)
 
 static void event_wedge_separators(lv_event_t *e)
 {
-    static const lv_point_t sep_center = {WEDGE_CX, WEDGE_CY};
-    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
     lv_draw_line_dsc_t dsc;
     int s;
 
     lv_draw_line_dsc_init(&dsc);
     dsc.color = lv_color_black();
     dsc.width = 2;
+    dsc.p1.x = WEDGE_CX;
+    dsc.p1.y = WEDGE_CY;
     for (s = 0; s < wedge_sep_count; s++) {
-        lv_draw_line(draw_ctx, &dsc, &sep_center, &wedge_sep_ends[s]);
+        dsc.p2.x = wedge_sep_ends[s].x;
+        dsc.p2.y = wedge_sep_ends[s].y;
+        lv_draw_line(layer, &dsc);
     }
 }
 
@@ -791,7 +811,7 @@ void rebuild_multiplayer_layout(int track)
         panel = lv_btn_create(screen_multiplayer);
         lv_obj_remove_style_all(panel);
         lv_obj_clear_flag(panel, LV_OBJ_FLAG_PRESS_LOCK);
-        lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(panel, spec_is_wedge(spec) ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
         lv_obj_set_size(panel, spec->w, spec->h);
         lv_obj_set_pos(panel, spec->x, spec->y);
         lv_obj_set_style_radius(panel, 0, 0);
@@ -803,8 +823,7 @@ void rebuild_multiplayer_layout(int track)
             /* Register per event code so the dispatcher filters the many
                events (presses, draw phases) the handler doesn't act on */
             lv_obj_add_event_cb(panel, event_wedge_panel, LV_EVENT_COVER_CHECK, (void *)(intptr_t)i);
-            lv_obj_add_event_cb(panel, event_wedge_panel, LV_EVENT_DRAW_MAIN_BEGIN, (void *)(intptr_t)i);
-            lv_obj_add_event_cb(panel, event_wedge_panel, LV_EVENT_DRAW_MAIN_END, (void *)(intptr_t)i);
+            lv_obj_add_event_cb(panel, event_wedge_panel, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)i);
             lv_obj_add_event_cb(panel, event_wedge_panel, LV_EVENT_HIT_TEST, (void *)(intptr_t)i);
         } else {
             lv_obj_set_style_border_width(panel, 1, 0);

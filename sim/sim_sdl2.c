@@ -26,15 +26,14 @@ static SDL_Renderer *renderer = NULL;
 static SDL_Texture *texture = NULL;
 static bool quit = false;
 
-static lv_color_t framebuffer[SCREEN_W * SCREEN_H];
-static lv_color_t draw_buf_data[SCREEN_W * 72];
-static lv_disp_draw_buf_t draw_buf;
-static lv_disp_drv_t disp_drv;
+static uint16_t framebuffer[SCREEN_W * SCREEN_H];
+static uint16_t draw_buf_data[SCREEN_W * 72];
 
 static uint32_t last_tick = 0;
 
-static void sim_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)
+static void sim_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
+    uint16_t *color_p = (uint16_t *)px_map;
     int x, y;
     for (y = area->y1; y <= area->y2; y++) {
         for (x = area->x1; x <= area->x2; x++) {
@@ -49,7 +48,7 @@ static void sim_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *
             }
         }
     }
-    lv_disp_flush_ready(drv);
+    lv_display_flush_ready(disp);
 }
 
 static void update_sdl_display(void)
@@ -71,10 +70,10 @@ static void update_sdl_display(void)
             if (dx * dx + dy * dy > rr) {
                 p[i] = bezel;
             } else {
-                lv_color_t c = framebuffer[i];
-                uint8_t r = (uint8_t)((c.ch.red * 255) / 31);
-                uint8_t g = (uint8_t)((c.ch.green * 255) / 63);
-                uint8_t b = (uint8_t)((c.ch.blue * 255) / 31);
+                uint16_t c = framebuffer[i];
+                uint8_t r = (uint8_t)((((c >> 11) & 0x1F) * 255) / 31);
+                uint8_t g = (uint8_t)((((c >> 5) & 0x3F) * 255) / 63);
+                uint8_t b = (uint8_t)(((c & 0x1F) * 255) / 31);
                 p[i] = (0xFF << 24) | (r << 16) | (g << 8) | b;
             }
         }
@@ -88,7 +87,7 @@ static void update_sdl_display(void)
 
 static void handle_sdl_events(void);
 static void main_loop(void);
-void sdl_mouse_read(lv_indev_drv_t * drv, lv_indev_data_t * data);
+void sdl_mouse_read(lv_indev_t * indev, lv_indev_data_t * data);
 
 static void main_loop(void)
 {
@@ -131,7 +130,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    window = SDL_CreateWindow("Knobby Simulator", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, SCREEN_W, SCREEN_H, SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("ArrudeiaOS Simulator", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, SCREEN_W, SCREEN_H, SDL_WINDOW_SHOWN);
     if (!window) {
         fprintf(stderr, "Window could not be created! SDL_Error: %s\n", SDL_GetError());
         return 1;
@@ -142,22 +141,21 @@ int main(int argc, char *argv[])
 
     board_detect();
     lv_init();
-    lv_disp_draw_buf_init(&draw_buf, draw_buf_data, NULL, SCREEN_W * 72);
-    lv_disp_drv_init(&disp_drv);
-    disp_drv.hor_res = SCREEN_W;
-    disp_drv.ver_res = SCREEN_H;
-    disp_drv.flush_cb = sim_flush_cb;
-    disp_drv.draw_buf = &draw_buf;
-    lv_disp_drv_register(&disp_drv);
+    lv_tick_set_cb(sim_millis);
+    {
+        lv_display_t *disp = lv_display_create(SCREEN_W, SCREEN_H);
+        lv_display_set_flush_cb(disp, sim_flush_cb);
+        lv_display_set_buffers(disp, draw_buf_data, NULL, sizeof(draw_buf_data),
+                               LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    }
 
     // Register mouse as touchpad
-    static lv_indev_drv_t indev_drv_tp;
-    lv_indev_drv_init(&indev_drv_tp);
-    indev_drv_tp.type = LV_INDEV_TYPE_POINTER;
-    indev_drv_tp.read_cb = sdl_mouse_read;
-    indev_drv_tp.long_press_time = 500;
-    indev_drv_tp.long_press_repeat_time = 250;
-    lv_indev_drv_register(&indev_drv_tp);
+    lv_indev_t *indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, sdl_mouse_read);
+    lv_indev_set_long_press_time(indev, 500);
+    lv_indev_set_long_press_repeat_time(indev, 250);
 
     knob_gui();
 
@@ -219,8 +217,9 @@ static void handle_sdl_events(void)
     }
 }
 
-void sdl_mouse_read(lv_indev_drv_t * drv, lv_indev_data_t * data)
+void sdl_mouse_read(lv_indev_t * indev, lv_indev_data_t * data)
 {
+    (void)indev;
     int x, y;
     int lx, ly;
     uint32_t buttons = SDL_GetMouseState(&x, &y);

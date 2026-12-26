@@ -30,7 +30,7 @@ void knob_nvs_init(void)
     }
 
     nvs_handle_t handle;
-    if (nvs_open("knobby", NVS_READONLY, &handle) == ESP_OK) {
+    if (nvs_open("arrudeia", NVS_READONLY, &handle) == ESP_OK) {
         int8_t dim_val = 0;
         int8_t bri_val = DEFAULT_BRIGHTNESS_PERCENT;
         int8_t lc_val = 0;
@@ -261,7 +261,7 @@ void settings_save(void)
 {
     if (!settings_dirty) return;
     nvs_handle_t handle;
-    if (nvs_open("knobby", NVS_READWRITE, &handle) == ESP_OK) {
+    if (nvs_open("arrudeia", NVS_READWRITE, &handle) == ESP_OK) {
         nvs_set_i8(handle, "auto_dim", (int8_t)cached_auto_dim);
         nvs_set_i8(handle, "brightness", (int8_t)cached_brightness);
         nvs_set_i8(handle, "color_mode", (int8_t)cached_color_mode);
