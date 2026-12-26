@@ -42,9 +42,10 @@ extern const board_pins_t *board;
 /* Known board configurations */
 extern const board_pins_t board_k518;
 extern const board_pins_t board_k718;
+extern const board_pins_t board_f118;   /* ESP32-S31, idf/jc3636f118 only */
 
 /* Probe I2C touch controllers to identify which board we're on.
- * Falls back to K518 if detection fails. */
+ * Leaves `board` NULL if none answers; the caller must not touch pins then. */
 void board_detect(void);
 
 #ifdef __cplusplus

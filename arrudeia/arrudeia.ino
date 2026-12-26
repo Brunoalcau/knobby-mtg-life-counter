@@ -59,6 +59,14 @@ void setup()
 {
   // Detect which board we're running on before any pin-dependent init
   board_detect();
+  if (board == NULL) {
+    // Every pin macro dereferences `board`, so stop here and keep saying why.
+    Serial.begin(115200);
+    for (;;) {
+      Serial.println("ERROR: unknown board (touch not found on K518/K718 pins). Startup stopped.");
+      delay(2000);
+    }
+  }
 
   // Early low-battery check: take 3 readings 50ms apart to confirm
   // genuinely low voltage before sleeping.  Catches deep-sleep timer

@@ -13,6 +13,12 @@
 #define BACKLIGHT_LEDC_FREQ 5000
 #define BACKLIGHT_LEDC_RES LEDC_TIMER_10_BIT
 #define BACKLIGHT_DUTY_MAX 1023
+#ifdef CONFIG_IDF_TARGET_ESP32S31
+/* The S31 port does not light-sleep, so the backlight can use the crystal. */
+#define BACKLIGHT_LEDC_CLK LEDC_USE_XTAL_CLK
+#else
+#define BACKLIGHT_LEDC_CLK LEDC_USE_RC_FAST_CLK
+#endif
 
 // Tunable power/timing constants are defined in knob_hw.h
 
@@ -178,7 +184,7 @@ static void brightness_init(void)
         .duty_resolution = BACKLIGHT_LEDC_RES,
         .timer_num = BACKLIGHT_LEDC_TIMER,
         .freq_hz = BACKLIGHT_LEDC_FREQ,
-        .clk_cfg = LEDC_USE_RC_FAST_CLK
+        .clk_cfg = BACKLIGHT_LEDC_CLK
     };
     ledc_timer_config(&ledc_timer);
 

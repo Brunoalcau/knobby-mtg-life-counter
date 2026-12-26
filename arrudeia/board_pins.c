@@ -26,3 +26,17 @@ const board_pins_t board_k718 = {
     .btn        = 0,
     .mirror_x   = true,  .mirror_y = true,
 };
+
+/* ESP32-S31 board, used only by idf/jc3636f118. It is not a probe candidate
+ * in board_detect.c: these GPIO numbers mean something else on an S3.
+ * No knob button is published for it, hence btn = -1. */
+const board_pins_t board_f118 = {
+    .name       = "JC3636F118",
+    .tft_blk    = 5,   .tft_rst  = 18,  .tft_cs  = 13,  .tft_sck = 12,
+    .tft_sda0   = 14,  .tft_sda1 = 15,  .tft_sda2 = 16, .tft_sda3 = 17,
+    .touch_scl  = 10,  .touch_sda = 11, .touch_int = 8,  .touch_rst = 9,
+    .enc_a      = 7,   .enc_b    = 6,
+    .bat_adc    = 55,
+    .btn        = -1,
+    .mirror_x   = false, .mirror_y = false,
+};

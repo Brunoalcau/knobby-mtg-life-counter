@@ -1,7 +1,9 @@
 #ifndef SIMULATOR  /* whole file is ESP32 hardware — excluded from sim/web builds */
 
 #include "board_detect.h"
-#include "driver/i2c.h"
+/* Must be the same I2C driver generation the display library links:
+ * ESP-IDF aborts before setup() when both generations are in the binary. */
+#include "driver/i2c_master.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -10,6 +12,8 @@
 
 #define CST816S_ADDR    0x15
 #define I2C_PROBE_PORT  I2C_NUM_0
+#define I2C_PROBE_TIMEOUT_MS 100
+#define DETECT_ATTEMPTS 3
 
 /* ---- Board configurations ----
  * To add a new board:
@@ -49,24 +53,20 @@ static bool probe_touch(const board_pins_t *candidate)
     vTaskDelay(pdMS_TO_TICKS(50));
 
     /* Set up temporary I2C master for probe */
-    i2c_config_t conf;
+    i2c_master_bus_config_t conf;
+    i2c_master_bus_handle_t bus = NULL;
     memset(&conf, 0, sizeof(conf));
-    conf.mode = I2C_MODE_MASTER;
-    conf.sda_io_num = sda;
-    conf.scl_io_num = scl;
-    conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
-    conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
-    conf.master.clk_speed = 100000;
+    conf.i2c_port = I2C_PROBE_PORT;
+    conf.sda_io_num = (gpio_num_t)sda;
+    conf.scl_io_num = (gpio_num_t)scl;
+    conf.clk_source = I2C_CLK_SRC_DEFAULT;
+    conf.glitch_ignore_cnt = 7;
+    conf.flags.enable_internal_pullup = 1;
 
-    if (i2c_param_config(I2C_PROBE_PORT, &conf) == ESP_OK &&
-        i2c_driver_install(I2C_PROBE_PORT, I2C_MODE_MASTER, 0, 0, 0) == ESP_OK) {
-        i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-        i2c_master_start(cmd);
-        i2c_master_write_byte(cmd, (CST816S_ADDR << 1) | I2C_MASTER_WRITE, true);
-        i2c_master_stop(cmd);
-        found = (i2c_master_cmd_begin(I2C_PROBE_PORT, cmd, pdMS_TO_TICKS(100)) == ESP_OK);
-        i2c_cmd_link_delete(cmd);
-        i2c_driver_delete(I2C_PROBE_PORT);
+    if (i2c_new_master_bus(&conf, &bus) == ESP_OK) {
+        found = (i2c_master_probe(bus, CST816S_ADDR, I2C_PROBE_TIMEOUT_MS) == ESP_OK);
+        /* Release the port: the display library creates its own bus on it. */
+        i2c_del_master_bus(bus);
     }
 
     /* Reset probed pins so they don't interfere with later init */
@@ -79,19 +79,22 @@ static bool probe_touch(const board_pins_t *candidate)
 
 void board_detect(void)
 {
-    for (size_t i = 0; i < NUM_CANDIDATES; i++) {
-        printf("Probing %s... ", candidates[i]->name);
-        if (probe_touch(candidates[i])) {
-            printf("found!\n");
-            board = candidates[i];
-            return;
+    for (int attempt = 0; attempt < DETECT_ATTEMPTS; attempt++) {
+        for (size_t i = 0; i < NUM_CANDIDATES; i++) {
+            printf("Probing %s... ", candidates[i]->name);
+            if (probe_touch(candidates[i])) {
+                printf("found!\n");
+                board = candidates[i];
+                return;
+            }
+            printf("no\n");
         }
-        printf("no\n");
     }
 
-    /* Fallback to first candidate */
-    printf("No board detected, defaulting to %s\n", candidates[0]->name);
-    board = candidates[0];
+    /* No fallback: guessing would drive the wrong pins on unknown hardware.
+     * The caller must check for NULL. */
+    printf("No known board detected\n");
+    board = NULL;
 }
 
 #endif /* SIMULATOR */

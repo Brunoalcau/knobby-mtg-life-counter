@@ -28,6 +28,15 @@ void refresh_intro_ui(void)
     }
 }
 
+/* Ends the intro now. Does nothing before knob_intro_init() has run or
+   after the intro is over, so it is safe to call from any input event. */
+void knob_intro_skip(void)
+{
+    if (intro_timer == NULL || lv_scr_act() != screen_intro) return;
+    lv_timer_pause(intro_timer);
+    back_to_main();
+}
+
 static void intro_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
@@ -38,10 +47,13 @@ static void intro_timer_cb(lv_timer_t *timer)
         return;
     }
 
-    if (intro_timer != NULL) {
-        lv_timer_pause(intro_timer);
-    }
-    back_to_main();
+    knob_intro_skip();
+}
+
+static void intro_clicked_cb(lv_event_t *e)
+{
+    (void)e;
+    knob_intro_skip();
 }
 
 void build_intro_screen(void)
@@ -53,6 +65,7 @@ void build_intro_screen(void)
     lv_obj_set_style_bg_color(screen_intro, lv_color_black(), 0);
     lv_obj_set_style_border_width(screen_intro, 0, 0);
     lv_obj_set_scrollbar_mode(screen_intro, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(screen_intro, intro_clicked_cb, LV_EVENT_CLICKED, NULL);
 
     for (i = 0; i < INTRO_CHAR_COUNT; i++) {
         intro_letters[i] = lv_label_create(screen_intro);

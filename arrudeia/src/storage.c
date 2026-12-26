@@ -262,25 +262,26 @@ void settings_save(void)
     if (!settings_dirty) return;
     nvs_handle_t handle;
     if (nvs_open("arrudeia", NVS_READWRITE, &handle) == ESP_OK) {
-        nvs_set_i8(handle, "auto_dim", (int8_t)cached_auto_dim);
-        nvs_set_i8(handle, "brightness", (int8_t)cached_brightness);
-        nvs_set_i8(handle, "color_mode", (int8_t)cached_color_mode);
-        nvs_set_i8(handle, "desel_time", (int8_t)cached_deselect_timeout);
-        nvs_set_i8(handle, "rotation", (int8_t)cached_orientation);
-        nvs_set_i8(handle, "disp_rot", (int8_t)cached_display_rotation);
-        nvs_set_i8(handle, "num_players", (int8_t)cached_num_players);
-        nvs_set_i8(handle, "track", (int8_t)cached_players_to_track);
-        nvs_set_i16(handle, "life_total", (int16_t)cached_life_total);
-        nvs_set_i8(handle, "auto_elim", (int8_t)cached_auto_eliminate);
-        nvs_set_i8(handle, "rand_first", (int8_t)cached_random_first);
-        nvs_set_i8(handle, "multi_sel", (int8_t)cached_multi_select);
-        nvs_set_i8(handle, "menu_face", (int8_t)cached_menu_facing);
-        nvs_set_blob(handle, "name_list", cached_name_list, sizeof(cached_name_list));
-        esp_err_t commit_err = nvs_commit(handle);
+        bool saved = true;
+        saved &= nvs_set_i8(handle, "auto_dim", (int8_t)cached_auto_dim) == ESP_OK;
+        saved &= nvs_set_i8(handle, "brightness", (int8_t)cached_brightness) == ESP_OK;
+        saved &= nvs_set_i8(handle, "color_mode", (int8_t)cached_color_mode) == ESP_OK;
+        saved &= nvs_set_i8(handle, "desel_time", (int8_t)cached_deselect_timeout) == ESP_OK;
+        saved &= nvs_set_i8(handle, "rotation", (int8_t)cached_orientation) == ESP_OK;
+        saved &= nvs_set_i8(handle, "disp_rot", (int8_t)cached_display_rotation) == ESP_OK;
+        saved &= nvs_set_i8(handle, "num_players", (int8_t)cached_num_players) == ESP_OK;
+        saved &= nvs_set_i8(handle, "track", (int8_t)cached_players_to_track) == ESP_OK;
+        saved &= nvs_set_i16(handle, "life_total", (int16_t)cached_life_total) == ESP_OK;
+        saved &= nvs_set_i8(handle, "auto_elim", (int8_t)cached_auto_eliminate) == ESP_OK;
+        saved &= nvs_set_i8(handle, "rand_first", (int8_t)cached_random_first) == ESP_OK;
+        saved &= nvs_set_i8(handle, "multi_sel", (int8_t)cached_multi_select) == ESP_OK;
+        saved &= nvs_set_i8(handle, "menu_face", (int8_t)cached_menu_facing) == ESP_OK;
+        saved &= nvs_set_blob(handle, "name_list", cached_name_list, sizeof(cached_name_list)) == ESP_OK;
+        saved &= nvs_commit(handle) == ESP_OK;
         nvs_close(handle);
-        /* Keep the dirty flag set if the commit failed (e.g. NVS full) so a
-           later save retries instead of silently dropping the change. */
-        if (commit_err == ESP_OK) {
+        /* NVS-full errors come from nvs_set_*, not from the commit. Keep the
+           dirty flag on any failure so a later save retries. */
+        if (saved) {
             settings_dirty = false;
         }
     }

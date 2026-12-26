@@ -33,6 +33,7 @@ void knob_gui(void);
 
 void knob_change(knob_event_t k);
 void knob_process_pending(void);
+uint32_t knob_dropped_events(void);   /* detents lost to a full queue since boot */
 bool activity_kick(void);
 knob_swipe_direction_t knob_classify_swipe_direction(lv_obj_t *screen,
 													 int start_x, int start_y,

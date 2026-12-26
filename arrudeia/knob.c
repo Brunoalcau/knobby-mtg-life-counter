@@ -34,6 +34,12 @@ static volatile bool swipe_right_pending = false;
 static knob_input_event_t knob_event_queue[KNOB_EVENT_QUEUE_SIZE];
 static uint8_t knob_event_head = 0;  /* producer (encoder task) owns */
 static uint8_t knob_event_tail = 0;  /* consumer (main loop) owns */
+static uint32_t knob_events_dropped = 0;
+
+uint32_t knob_dropped_events(void)
+{
+    return __atomic_load_n(&knob_events_dropped, __ATOMIC_RELAXED);
+}
 
 // ---------- swipe notifications ----------
 void knob_notify_swipe_up(void)
@@ -471,6 +477,7 @@ static void handle_knob_event(knob_event_t k)
 
     if (lv_scr_act() == screen_intro)
     {
+        knob_intro_skip();
         return;
     }
     else if (lv_scr_act() == screen_1p)
@@ -554,7 +561,9 @@ void knob_change(knob_event_t k)
     uint8_t next_head = (uint8_t)((head + 1U) % KNOB_EVENT_QUEUE_SIZE);
 
     if (next_head == tail) {
-        return;  /* queue full: drop the newest detent */
+        /* queue full: drop the newest detent, but keep count of it */
+        __atomic_fetch_add(&knob_events_dropped, 1U, __ATOMIC_RELAXED);
+        return;
     }
 
     knob_event_queue[head].event = k;

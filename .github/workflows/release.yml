@@ -59,6 +59,9 @@ jobs:
         run: |
           arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" --export-binaries arrudeia
 
+      - name: Check firmware for I2C driver conflict
+        run: python3 scripts/check_firmware_elf.py arrudeia/build/esp32.esp32.esp32s3/arrudeia.ino.elf
+
       - name: Prepare Web Site
         run: |
           # Copy exported binaries into the static web directory
