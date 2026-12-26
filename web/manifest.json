@@ -1,15 +1,15 @@
 {
-  "name": "Knobby MTG Life Counter",
+  "name": "ArrudeiaOS",
   "version": "latest",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
-        { "path": "knobby.ino.bootloader.bin", "offset": 0 },
-        { "path": "knobby.ino.partitions.bin", "offset": 32768 },
+        { "path": "arrudeia.ino.bootloader.bin", "offset": 0 },
+        { "path": "arrudeia.ino.partitions.bin", "offset": 32768 },
         { "path": "boot_app0.bin", "offset": 57344 },
-        { "path": "knobby.ino.bin", "offset": 65536 }
+        { "path": "arrudeia.ino.bin", "offset": 65536 }
       ]
     }
   ]

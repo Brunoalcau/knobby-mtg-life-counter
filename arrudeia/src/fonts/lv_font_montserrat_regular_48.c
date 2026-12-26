@@ -783,6 +783,7 @@ lv_font_t lv_font_montserrat_regular_48 = {
     .underline_position = -5,
     .underline_thickness = 2,
 #endif
+    .static_bitmap = 1,
     .dsc = &font_dsc,          /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
 #if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
     .fallback = NULL,

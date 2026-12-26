@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# config.sh - Knobby simulator configuration
+# config.sh - ArrudeiaOS simulator configuration
 # Auto-detects tools. Override any variable in config.local.sh (gitignored).
 
 # ── LVGL ─────────────────────────────────────────────────────────────────────

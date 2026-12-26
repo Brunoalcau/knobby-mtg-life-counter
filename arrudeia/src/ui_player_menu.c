@@ -517,7 +517,7 @@ void build_player_color_picker_screen(void) {
   lv_obj_set_style_bg_color(color_picker_swatch,
                             get_custom_color_vib(0, LIFE_VIB_MID), 0);
   lv_obj_clear_flag(color_picker_swatch,
-                    LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+                    (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
 
   color_picker_name_label = lv_label_create(screen_player_color_picker);
   lv_label_set_text(color_picker_name_label, get_custom_color_name(0));

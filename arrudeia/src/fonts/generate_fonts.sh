@@ -1,5 +1,5 @@
 #!/bin/bash
-# Font generation script for Knobby MTG Life Counter
+# Font generation script for ArrudeiaOS
 # Requires lv_font_conv on PATH (install via: npm install -g lv_font_conv)
 #
 # Usage:  ./generate_fonts.sh

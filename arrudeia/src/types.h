@@ -16,7 +16,7 @@
 #define COUNTER_MAX 9999
 #define DEFAULT_LIFE_TOTAL 40
 #define DEFAULT_BRIGHTNESS_PERCENT 30
-#define INTRO_CHAR_COUNT 7
+#define INTRO_CHAR_COUNT 8
 #define MULTIPLAYER_COUNT 4
 #define KNOB_EVENT_QUEUE_SIZE 32
 
@@ -143,7 +143,7 @@ static inline lv_color_t get_life_color_vib(int tier, int vibrancy)
 
 static inline bool color_is_light(lv_color_t c)
 {
-    uint32_t c32 = lv_color_to32(c);
+    uint32_t c32 = lv_color_to_u32(c);
     int r = (c32 >> 16) & 0xFF;
     int g = (c32 >> 8) & 0xFF;
     int b = c32 & 0xFF;
@@ -171,7 +171,7 @@ static inline lv_obj_t *make_plain_box(lv_obj_t *parent,
     lv_obj_t *obj = lv_obj_create(parent);
     lv_obj_remove_style_all(obj);
     lv_obj_set_size(obj, w, h);
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(obj, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     return obj;
 }
 

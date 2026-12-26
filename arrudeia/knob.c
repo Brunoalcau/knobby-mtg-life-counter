@@ -200,7 +200,7 @@ static void ensure_swipe_hint(void)
     lv_obj_set_style_border_width(swipe_hint, 0, 0);
     lv_obj_set_style_outline_width(swipe_hint, 0, 0);
     lv_obj_set_style_pad_all(swipe_hint, 0, 0);
-    lv_obj_clear_flag(swipe_hint, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(swipe_hint, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     lv_obj_add_flag(swipe_hint, LV_OBJ_FLAG_HIDDEN);
 
     swipe_hint_icon = lv_label_create(swipe_hint);

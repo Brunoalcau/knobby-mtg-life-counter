@@ -1,4 +1,4 @@
-# Knobby MTG Life Counter
+# ArrudeiaOS
 # Top-level Makefile for firmware and simulator targets
 
 -include config.mk
@@ -8,10 +8,13 @@ MAKE ?= make
 
 # ---- Arduino CLI ----
 # ARDUINO_CLI is set by config.mk (defaults to 'arduino-cli' in PATH)
-# Pin the core: unpinned `core install esp32:esp32` currently resolves to 4.x,
-# which does not compile this tree (LEDC_USE_RTC8M_CLK). 3.3.5 is the baseline
-# that produced the Phase 0 flash/RAM inventory.
-ESP32_CORE_VERSION := 3.3.5
+# Pin the newest published versions that this tree compiles against.
+# esp-lib-utils stays at 0.2.3 because ESP32_Display_Panel 2.0.0 requires <0.3.0.
+ESP32_CORE_VERSION := 4.0.0
+LVGL_VERSION := 9.6.1
+DISPLAY_PANEL_VERSION := 2.0.0
+IO_EXPANDER_VERSION := 2.0.0
+LIB_UTILS_VERSION := 0.2.3
 FQBN        := esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom
 EXTRA_URLS  := https://espressif.github.io/arduino-esp32/package_esp32_index.json
 
@@ -19,7 +22,7 @@ EXTRA_URLS  := https://espressif.github.io/arduino-esp32/package_esp32_index.jso
         screenshot generate-matrix sim sim-gui sim-clean clean
 
 help:
-	@echo "Knobby MTG Life Counter"
+	@echo "ArrudeiaOS"
 	@echo ""
 	@echo "Firmware (via arduino-cli):"
 	@echo "  make firmware-deps                 - Install Arduino cores and libraries"
@@ -41,7 +44,7 @@ help:
 	@echo "  make sim-web-build                 - Build WASM simulator (requires Emscripten)"
 	@echo "  make sim-web-run                   - Run Web simulator in browser (requires Python)"
 	@echo ""
-	@echo "Run sim/knobby_sim --help for all screenshot CLI options"
+	@echo "Run sim/arrudeia_sim --help for all screenshot CLI options"
 	@echo ""
 
 # ---- Firmware targets ----
@@ -64,13 +67,13 @@ check-core: check-arduino
 firmware-deps: check-arduino
 	$(ARDUINO_CLI) core update-index --additional-urls $(EXTRA_URLS)
 	$(ARDUINO_CLI) core install esp32:esp32@$(ESP32_CORE_VERSION) --additional-urls $(EXTRA_URLS)
-	$(ARDUINO_CLI) lib install lvgl@8.3.11
-	$(ARDUINO_CLI) lib install ESP32_Display_Panel@1.0.0
-	$(ARDUINO_CLI) lib install ESP32_IO_Expander@1.0.1
-	$(ARDUINO_CLI) lib install esp-lib-utils@0.1.2
+	$(ARDUINO_CLI) lib install lvgl@$(LVGL_VERSION)
+	$(ARDUINO_CLI) lib install ESP32_Display_Panel@$(DISPLAY_PANEL_VERSION)
+	$(ARDUINO_CLI) lib install ESP32_IO_Expander@$(IO_EXPANDER_VERSION)
+	$(ARDUINO_CLI) lib install esp-lib-utils@$(LIB_UTILS_VERSION)
 
 firmware: check-core
-	$(ARDUINO_CLI) compile --fqbn "$(FQBN)" knobby
+	$(ARDUINO_CLI) compile --fqbn "$(FQBN)" arrudeia
 
 firmware-flash: check-core
 	@if [ -z "$(PORT)" ]; then \
@@ -79,7 +82,7 @@ firmware-flash: check-core
 		$(ARDUINO_CLI) board list; \
 		exit 1; \
 	fi
-	$(ARDUINO_CLI) upload --fqbn "$(FQBN)" -p $(PORT) knobby
+	$(ARDUINO_CLI) upload --fqbn "$(FQBN)" -p $(PORT) arrudeia
 
 # ---- Simulator targets (delegate to sim/) ----
 

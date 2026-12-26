@@ -1,13 +1,13 @@
 #include <stdlib.h>
-#include "../knobby/lv_conf.h"
+#include "../arrudeia/lv_conf.h"
 
 /* More memory on desktop — the 96KB pool can be tight for all screens */
 #undef LV_MEM_SIZE
 #define LV_MEM_SIZE (512U * 1024U)
 
-/* No SPI byte swap needed on desktop — keeps lv_color_t fields in native order */
-#undef LV_COLOR_16_SWAP
-#define LV_COLOR_16_SWAP 0
+/* No SPI byte swap needed on desktop — render native RGB565 */
+#undef LV_COLOR_FORMAT_DEFAULT
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
 
 /* Use POSIX clock instead of Arduino millis() */
 #undef LV_TICK_CUSTOM_INCLUDE

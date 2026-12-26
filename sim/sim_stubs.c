@@ -27,7 +27,7 @@ void sim_tick_advance(uint32_t ms)
 
 /* ---- Board detection ---- */
 
-/* Pin tables come from knobby/board_pins.c (shared with firmware). */
+/* Pin tables come from arrudeia/board_pins.c (shared with firmware). */
 
 const board_pins_t *board = NULL;
 
@@ -226,7 +226,7 @@ uint32_t esp_random(void) { return (uint32_t)rand(); }
 
 /* ---- Table Sync ---- */
 
-/* Radio bridges implemented by knobby/knobby_net.cpp on firmware; the
+/* Radio bridges implemented by arrudeia/arrudeia_net.cpp on firmware; the
    simulator has no radio. Firmware sessions are RAM-only, so the fake
    session lives in the sim's NVS store purely as a screenshot fixture:
    --table-sync / --table-session preset it, and Start/Join/Leave behave

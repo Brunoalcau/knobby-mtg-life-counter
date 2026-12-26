@@ -1,4 +1,4 @@
-# Knobby Simulator Configuration
+# ArrudeiaOS Simulator Configuration
 # Automatically included by Makefiles.
 #
 # To override paths for your machine, create a file called config.local.sh

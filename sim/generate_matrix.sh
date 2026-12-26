@@ -3,7 +3,7 @@
 # Run from the sim/ directory: ./generate_matrix.sh
 set -e
 
-SIM="${SIM:-./knobby_sim}"
+SIM="${SIM:-./arrudeia_sim}"
 OUT=screenshots
 COUNT=0
 FILES=()
@@ -421,7 +421,7 @@ cat > "$INDEX" << 'HEADER'
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Knobby Screenshot Matrix</title>
+<title>ArrudeiaOS Screenshot Matrix</title>
 <style>
   body { font-family: sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; background: #f5f5f5; }
   h1 { margin-bottom: 0.25rem; }
@@ -434,7 +434,7 @@ cat > "$INDEX" << 'HEADER'
 </style>
 </head>
 <body>
-<h1>Knobby Screenshot Matrix</h1>
+<h1>ArrudeiaOS Screenshot Matrix</h1>
 HEADER
 
 echo "<p class=\"count\">$COUNT screenshots</p>" >> "$INDEX"

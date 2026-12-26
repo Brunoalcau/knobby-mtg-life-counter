@@ -18,20 +18,20 @@ Install [arduino-cli](https://docs.arduino.cc/arduino-cli/installation/)
 **Dependencies:**
 ```bash
 arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli core install esp32:esp32@3.3.5 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli lib install lvgl@8.3.11
-arduino-cli lib install ESP32_Display_Panel@1.0.0
-arduino-cli lib install ESP32_IO_Expander@1.0.1
-arduino-cli lib install esp-lib-utils@0.1.2
+arduino-cli core install esp32:esp32@4.0.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli lib install lvgl@9.6.1
+arduino-cli lib install ESP32_Display_Panel@2.0.0
+arduino-cli lib install ESP32_IO_Expander@2.0.0
+arduino-cli lib install esp-lib-utils@0.2.3
 ```
 
-The ESP32 core is pinned to 3.3.5. An unpinned install currently resolves to 4.x and does not compile this tree.
+The versions above are the newest published set this tree compiles against. `esp-lib-utils` stays at 0.2.3 because `ESP32_Display_Panel@2.0.0` requires a version below 0.3.0.
 
 **Compile:**
 ```bash
 arduino-cli compile \
   --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" \
-  knobby
+  arrudeia
 ```
 
 **Flash** (replace {port} with your device's port from `arduino-cli board list`):
@@ -39,7 +39,7 @@ arduino-cli compile \
 arduino-cli upload \
   --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" \
   -p {port} \
-  knobby
+  arrudeia
 ```
 
 ## Contribute code
