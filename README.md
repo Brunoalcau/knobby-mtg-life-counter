@@ -51,6 +51,7 @@ All build commands run from the repo root:
 
 ```bash
 # First time: install Arduino cores and libraries
+# Pins esp32:esp32@3.3.5; an unpinned core install currently pulls 4.x and fails to compile.
 make firmware-deps
 
 # Compile firmware for ESP32-S3

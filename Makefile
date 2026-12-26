@@ -8,10 +8,14 @@ MAKE ?= make
 
 # ---- Arduino CLI ----
 # ARDUINO_CLI is set by config.mk (defaults to 'arduino-cli' in PATH)
+# Pin the core: unpinned `core install esp32:esp32` currently resolves to 4.x,
+# which does not compile this tree (LEDC_USE_RTC8M_CLK). 3.3.5 is the baseline
+# that produced the Phase 0 flash/RAM inventory.
+ESP32_CORE_VERSION := 3.3.5
 FQBN        := esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom
 EXTRA_URLS  := https://espressif.github.io/arduino-esp32/package_esp32_index.json
 
-.PHONY: help firmware firmware-flash firmware-deps check-arduino \
+.PHONY: help firmware firmware-flash firmware-deps check-arduino check-core \
         screenshot generate-matrix sim sim-gui sim-clean clean
 
 help:
@@ -49,18 +53,26 @@ check-arduino:
 		exit 1; \
 	fi
 
+check-core: check-arduino
+	@installed="$$($(ARDUINO_CLI) core list | awk '$$1 == "esp32:esp32" { print $$2 }')"; \
+	if [ "$$installed" != "$(ESP32_CORE_VERSION)" ]; then \
+		echo "Error: esp32:esp32 $${installed:-not installed} is installed; this tree requires $(ESP32_CORE_VERSION)."; \
+		echo "Run: make firmware-deps"; \
+		exit 1; \
+	fi
+
 firmware-deps: check-arduino
 	$(ARDUINO_CLI) core update-index --additional-urls $(EXTRA_URLS)
-	$(ARDUINO_CLI) core install esp32:esp32 --additional-urls $(EXTRA_URLS)
+	$(ARDUINO_CLI) core install esp32:esp32@$(ESP32_CORE_VERSION) --additional-urls $(EXTRA_URLS)
 	$(ARDUINO_CLI) lib install lvgl@8.3.11
 	$(ARDUINO_CLI) lib install ESP32_Display_Panel@1.0.0
 	$(ARDUINO_CLI) lib install ESP32_IO_Expander@1.0.1
 	$(ARDUINO_CLI) lib install esp-lib-utils@0.1.2
 
-firmware: check-arduino
+firmware: check-core
 	$(ARDUINO_CLI) compile --fqbn "$(FQBN)" knobby
 
-firmware-flash: check-arduino
+firmware-flash: check-core
 	@if [ -z "$(PORT)" ]; then \
 		echo "Error: specify PORT, e.g. make firmware-flash PORT=/dev/ttyACM0"; \
 		echo "Available ports:"; \

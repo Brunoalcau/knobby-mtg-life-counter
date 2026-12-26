@@ -22,18 +22,26 @@ jobs:
           path: |
             ~/.arduino15/packages
             ~/Arduino/libraries
-          key: ${{ runner.os }}-arduino-deps-${{ hashFiles('README.md') }}
+          key: ${{ runner.os }}-arduino-deps-${{ hashFiles('Makefile', '.github/workflows/ci.yml') }}
           restore-keys: |
             ${{ runner.os }}-arduino-deps-
 
       - name: Install cores and libraries
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.5 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli lib install lvgl@8.3.11
           arduino-cli lib install ESP32_Display_Panel@1.0.0
           arduino-cli lib install ESP32_IO_Expander@1.0.1
           arduino-cli lib install esp-lib-utils@0.1.2
+
+      - name: Verify pinned ESP32 core
+        run: |
+          installed="$(arduino-cli core list | awk '$1 == "esp32:esp32" { print $2 }')"
+          if [ "$installed" != "3.3.5" ]; then
+            echo "esp32:esp32 ${installed:-not installed} is installed; CI requires 3.3.5"
+            exit 1
+          fi
 
       - name: Compile with arduino-cli
         run: |
