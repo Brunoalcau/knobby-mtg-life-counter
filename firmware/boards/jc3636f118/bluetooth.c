@@ -151,10 +151,16 @@ static void on_encryption(uint16_t handle, int status)
     struct ble_gap_conn_desc description;
 
     code = -1;
-    if (status != 0 || ble_gap_conn_find(handle, &description) != 0 ||
+    if (ble_gap_conn_find(handle, &description) != 0 ||
         !description.sec_state.encrypted || !description.sec_state.authenticated) {
         ESP_LOGW(TAG, "not paired: %d", status);
         drop(handle);
+        return;
+    }
+    if (status != 0) {
+        /* A paired device protects the link by itself and may never answer our
+         * request, which then fails after 30 s. The link is still protected. */
+        ESP_LOGI(TAG, "still connected: %d", status);
         return;
     }
     ble_npl_callout_stop(&limit);

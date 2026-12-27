@@ -1,5 +1,8 @@
 #include "ar_app_internal.h"
 #include "ar_hal_devices.h"
+#include "ar_hal_http.h"
+#include "ar_hal_room.h"
+#include "ar_hal_wifi.h"
 #include "ar_nav.h"
 #include "ar_parts.h"
 #include "ar_storage.h"
@@ -25,6 +28,17 @@ SAME(SD_CARD);
 static_assert(AR_PART_COUNT == 12, "a new part needs its AR_HARDWARE_*");
 static_assert((int)AR_APP_MEDIA_VOLUME_UP == (int)AR_MEDIA_VOLUME_UP && (int)AR_APP_MEDIA_PLAY == (int)AR_MEDIA_PLAY &&
               (int)AR_APP_MEDIA_PREVIOUS + 1 == (int)AR_MEDIA_COUNT, "same order as ar_media_t");
+
+static_assert(AR_APP_ROOM_CODE_DIGITS == AR_ROOM_CODE_DIGITS && AR_APP_ROOM_GUESTS_MAX == AR_ROOM_GUESTS_MAX &&
+              AR_APP_ROOM_MESSAGE_MAX == AR_ROOM_MESSAGE_MAX && (int)AR_APP_ROOM_OPEN == (int)AR_ROOM_OPEN &&
+              (int)AR_APP_ROOM_LOST == (int)AR_ROOM_LOST && (int)AR_APP_ROOM_FAILED == (int)AR_ROOM_FAILED, "same as ar_hal_room.h");
+
+static_assert(AR_APP_DATA_MAX == AR_STORAGE_DATA_MAX, "same limit as the storage");
+static_assert(AR_APP_HTTP_URL_MAX == AR_HTTP_URL_MAX && AR_APP_HTTP_AUTH_MAX == AR_HTTP_AUTH_MAX &&
+              AR_APP_HTTP_BODY_MAX == AR_HTTP_BODY_MAX && AR_APP_HTTP_RESPONSE_MAX == AR_HTTP_RESPONSE_MAX &&
+              (int)AR_APP_HTTP_GET == (int)AR_HTTP_GET && (int)AR_APP_HTTP_POST == (int)AR_HTTP_POST &&
+              (int)AR_APP_HTTP_IDLE == (int)AR_HTTP_IDLE && (int)AR_APP_HTTP_FAILED == (int)AR_HTTP_FAILED,
+              "same as ar_hal_http.h");
 
 typedef struct {
     lv_timer_t *timer;
@@ -115,6 +129,11 @@ static void host_hide(void *arg)
     call(running.app->pause);
 }
 
+static bool may_use_room(const ar_app_context_t *app)
+{
+    return (app->app->manifest.permissions & AR_PERMISSION_ROOM) != 0;
+}
+
 static void host_destroy(void *arg)
 {
     (void)arg;
@@ -122,6 +141,8 @@ static void host_destroy(void *arg)
         call(running.app->stop);
         call(running.app->destroy);
     }
+    if (may_use_room(&running)) ar_hal_room_close();
+    if ((running.app->manifest.permissions & AR_PERMISSION_NETWORK) != 0) ar_hal_http_clear();
     delete_timers();
     free(running.data);
     /* The app's widgets are deleted right after this, by the navigation. */
@@ -179,6 +200,16 @@ void ar_app_sound(int frequency_hz, int duration_ms)
     ar_hal_sound(frequency_hz, duration_ms);
 }
 
+int64_t ar_app_time(void)
+{
+    return ar_hal_time();
+}
+
+void ar_app_set_time(int64_t utc)
+{
+    ar_hal_set_time(utc);
+}
+
 int ar_app_random(int count)
 {
     uint32_t value;
@@ -199,6 +230,87 @@ bool ar_app_media(ar_app_context_t *app, ar_app_media_t key)
 bool ar_app_media_ready(void)
 {
     return ar_hal_media_ready();
+}
+
+bool ar_app_room_available(ar_app_context_t *app)
+{
+    return may_use_room(app) && ar_hal_room_available();
+}
+
+void ar_app_room_open(ar_app_context_t *app)
+{
+    if (may_use_room(app)) ar_hal_room_open();
+}
+
+void ar_app_room_join(ar_app_context_t *app, const char *code)
+{
+    if (may_use_room(app)) ar_hal_room_join(code);
+}
+
+void ar_app_room_close(ar_app_context_t *app)
+{
+    if (may_use_room(app)) ar_hal_room_close();
+}
+
+void ar_app_room_status(ar_app_context_t *app, ar_app_room_t *room)
+{
+    ar_room_status_t status = {.state = AR_ROOM_OFF};
+
+    if (may_use_room(app)) ar_hal_room_status(&status);
+    room->state = (ar_app_room_state_t)status.state;
+    memcpy(room->code, status.code, sizeof(room->code));
+    memcpy(room->visit, status.visit, sizeof(room->visit));
+}
+
+bool ar_app_room_send(ar_app_context_t *app, int place, const void *message, size_t size)
+{
+    return may_use_room(app) && ar_hal_room_send(place, message, size);
+}
+
+size_t ar_app_room_receive(ar_app_context_t *app, int *place, void *message)
+{
+    return may_use_room(app) ? ar_hal_room_receive(place, message) : 0;
+}
+
+static bool may_use_network(const ar_app_context_t *app)
+{
+    return app != NULL && (app->app->manifest.permissions & AR_PERMISSION_NETWORK) != 0;
+}
+
+bool ar_app_online(ar_app_context_t *app)
+{
+    ar_wifi_status_t wifi;
+
+    if (!may_use_network(app)) return false;
+    ar_hal_wifi_status(&wifi);
+    return wifi.state == AR_WIFI_CONNECTED;
+}
+
+bool ar_app_http_start(ar_app_context_t *app, ar_app_http_method_t method, const char *url,
+                       const char *bearer, const char *body)
+{
+    if (!may_use_network(app)) return false;
+    return ar_hal_http_start((ar_http_method_t)method, url, bearer, body);
+}
+
+void ar_app_http_result(ar_app_context_t *app, ar_app_http_result_t *result)
+{
+    ar_http_result_t raw = {.state = AR_HTTP_IDLE};
+
+    if (may_use_network(app)) ar_hal_http_result(&raw);
+    result->state = (ar_app_http_state_t)raw.state;
+    result->status = raw.status;
+    result->size = raw.size;
+}
+
+size_t ar_app_http_read(ar_app_context_t *app, void *data, size_t capacity)
+{
+    return may_use_network(app) ? ar_hal_http_read(data, capacity) : 0;
+}
+
+void ar_app_http_clear(ar_app_context_t *app)
+{
+    if (may_use_network(app)) ar_hal_http_clear();
 }
 
 void ar_app_exit(ar_app_context_t *app)
@@ -234,4 +346,16 @@ bool ar_app_save(ar_app_context_t *app, const char *key, int32_t value)
 {
     if ((app->app->manifest.permissions & AR_PERMISSION_STORAGE) == 0) return false;
     return ar_storage_set(app->space, key, value);
+}
+
+size_t ar_app_load_data(ar_app_context_t *app, const char *key, void *data, size_t capacity)
+{
+    if ((app->app->manifest.permissions & AR_PERMISSION_STORAGE) == 0) return 0;
+    return ar_storage_get_data(app->space, key, data, capacity);
+}
+
+bool ar_app_save_data(ar_app_context_t *app, const char *key, const void *data, size_t size)
+{
+    if ((app->app->manifest.permissions & AR_PERMISSION_STORAGE) == 0) return false;
+    return ar_storage_set_data(app->space, key, data, size);
 }

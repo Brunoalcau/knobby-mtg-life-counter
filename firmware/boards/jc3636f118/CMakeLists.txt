@@ -4,8 +4,8 @@ endif()
 
 # WHOLE_ARCHIVE: the other components reach this one only through ar_hal.h.
 idf_component_register(
-    SRCS "board.c" "display.c" "touch.c" "knob.c" "metrics.c" "wifi.c"
-         "motion.c" "haptics.c" "speaker.c" "microphone.c" "card.c" "supply.c" "bluetooth.c" "update.c"
+    SRCS "board.c" "display.c" "touch.c" "knob.c" "metrics.c" "wifi.c" "http.c"
+         "motion.c" "haptics.c" "speaker.c" "microphone.c" "card.c" "supply.c" "bluetooth.c" "update.c" "room.c"
     INCLUDE_DIRS "."
     REQUIRES arrudeia_hal
     PRIV_REQUIRES

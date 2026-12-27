@@ -38,6 +38,8 @@ LV_FONT_DECLARE(ar_font_16)
 LV_FONT_DECLARE(ar_font_22)
 LV_FONT_DECLARE(ar_font_32)
 LV_FONT_DECLARE(ar_font_72)  /* only digits, "?", "+" and "-" */
+LV_FONT_DECLARE(ar_font_112) /* only digits, "-" and ":" */
+LV_FONT_DECLARE(ar_icons_16) /* also space, digits, "+", "-", "." and "J" */
 LV_FONT_DECLARE(ar_icons_24)
 LV_FONT_DECLARE(ar_icons_36)
 

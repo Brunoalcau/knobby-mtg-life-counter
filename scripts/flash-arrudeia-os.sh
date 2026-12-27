@@ -58,7 +58,12 @@ confirm() {
 }
 
 cd "$ROOT"
-PORT="$(detect_port)"
+# What detect_port prints is captured: on failure, show it.
+if ! FOUND="$(detect_port)"; then
+    printf '\n%s\nNada foi gravado.\n' "$FOUND"
+    exit 1
+fi
+PORT="$FOUND"
 
 echo "Porta: $PORT"
 confirm

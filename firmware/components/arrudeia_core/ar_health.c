@@ -27,6 +27,13 @@ bool ar_health_safe_mode(void)
     return safe_mode;
 }
 
+uint32_t ar_health_trial_left_ms(void)
+{
+    uint32_t used = ar_hal_millis() - started_ms;
+    if (!on_trial) return 0;
+    return used < AR_HEALTH_STABLE_MS ? AR_HEALTH_STABLE_MS - used : 1;  /* accepted in the next step */
+}
+
 void ar_health_process(void)
 {
     if (crashes == 0 && !on_trial) return;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Safe mode: after AR_HEALTH_CRASHES_MAX crashes in a row, the system starts
  * without apps and without Wi-Fi, instead of restarting forever.
@@ -16,6 +17,10 @@
 void ar_health_start(void);
 
 bool ar_health_safe_mode(void);
+
+/* Until the version on trial is accepted; 0 when there is no trial. Turning the
+ * device off before that brings the previous version back. */
+uint32_t ar_health_trial_left_ms(void);
 
 /* Call from the UI loop. */
 void ar_health_process(void);

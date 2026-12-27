@@ -9,6 +9,8 @@ extern const ar_screen_t shell_brightness_screen;
 extern const ar_screen_t shell_rest_screen;
 extern const ar_screen_t shell_system_screen;
 extern const ar_screen_t shell_update_screen;
+/* Asks to keep the device on while a new version is on trial. Closes by itself. */
+extern const ar_screen_t shell_finishing_screen;
 extern const ar_screen_t shell_parts_screen;
 extern const ar_screen_t shell_sound_screen;
 extern const ar_screen_t shell_microphone_screen;

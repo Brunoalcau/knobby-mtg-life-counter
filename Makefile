@@ -128,7 +128,8 @@ $(OS_BUILD)/CMakeCache.txt:
 	cmake -S $(OS_DIR)/simulator -B $(OS_BUILD)
 
 os-test: $(OS_BUILD)/CMakeCache.txt
-	cmake --build $(OS_BUILD) --parallel --target platform_tests
+	cmake --build $(OS_BUILD) --parallel --target platform_tests room_tests
+	$(OS_BUILD)/room_tests
 	$(OS_BUILD)/platform_tests
 
 os-sim: $(OS_BUILD)/CMakeCache.txt
@@ -141,6 +142,7 @@ os-shots: $(OS_BUILD)/CMakeCache.txt
 	$(OS_BUILD)/arrudeia_studio --shots $(OS_BUILD)/shots
 	$(OS_BUILD)/arrudeia_studio --full --shots $(OS_BUILD)/shots
 	$(OS_BUILD)/arrudeia_studio --safe --shots $(OS_BUILD)/shots
+	$(OS_BUILD)/arrudeia_studio --updated --shots $(OS_BUILD)/shots
 
 os-firmware: check-idf
 	$(OS_IDF) build

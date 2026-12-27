@@ -9,11 +9,18 @@
 #include "sim_board.h"
 #include "ar_hal_update.h"
 
+#include "app_air.h"
+#include "app_clock.h"
+#include "app_demo.h"
+#include "app_dice.h"
+#include "app_media.h"
 #include "apps.h"
 #include "ar_app.h"
+#include "ar_hal_wifi.h"
 #include "ar_event.h"
 #include "ar_health.h"
 #include "ar_icons.h"
+#include "ar_nav.h"
 #include "ar_shell.h"
 
 #include <SDL.h>
@@ -99,7 +106,18 @@ static void tap_text(const char *text)
         return;
     }
     lv_obj_get_coords(label, &area);
-    tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
+    lv_point_t middle = {(area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2};
+    lv_obj_transform_point(label, &middle, LV_OBJ_POINT_TRANSFORM_FLAG_RECURSIVE);  /* the page may be turned */
+    tap(middle.x, middle.y);
+}
+
+/* For a list that is longer than the display. */
+static void find_and_tap(const char *text)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), text);
+    if (label != NULL) lv_obj_scroll_to_view(lv_obj_get_parent(label), false);
+    run_for(100);
+    tap_text(text);
 }
 
 static bool save(const char *folder, const char *name)
@@ -191,15 +209,209 @@ static bool save_wifi_shots(const char *folder)
     return ok;
 }
 
+static uint32_t third_player(void) { return 2; }
+
+static void hold_at(int x, int y)
+{
+    sim_pointer = (sim_pointer_t){x, y, true};
+    run_for(700);
+    sim_pointer.pressed = false;
+    run_for(80);
+}
+
+static void drag(int from_x, int from_y, int to_x, int to_y)
+{
+    for (int i = 0; i <= 8; i++) {
+        sim_pointer = (sim_pointer_t){from_x + (to_x - from_x) * i / 8, from_y + (to_y - from_y) * i / 8, true};
+        run_for(20);
+    }
+}
+
+static void let_go(void)
+{
+    sim_pointer.pressed = false;
+    run_for(80);
+}
+
+/* From the Home and back to it. */
+static bool save_life_shots(const char *folder)
+{
+    bool ok = true;
+
+    run_for(2000);
+    turn(4);
+    tap(180, 318);
+    ok &= save(folder, "5-vida-01-nova");
+    sim_random = third_player;
+    tap_text("Começar");
+    ok &= save(folder, "5-vida-01-lugares");
+    tap_text("Um em\ncada ponta");
+    run_for(2200);
+    sim_random = NULL;
+    ok &= save(folder, "5-vida-02-quem-comeca");
+    run_for(3000);
+    tap(180, 278);
+    turn(-8);
+    ok &= save(folder, "5-vida-03-mesa-giro");
+    run_for(3000);
+    tap(180, 278);
+    ok &= save(folder, "5-vida-04-jogador");
+    tap_text("Contad.");
+    turn(7);
+    ok &= save(folder, "5-vida-05-contadores");
+    tap_text("Veneno");
+    turn(3);
+    tap_text("Pronto");
+    tap_text("Mesa");
+    drag(80, 180, 280, 180);
+    ok &= save(folder, "5-vida-06-arrastando");
+    let_go();
+    turn(4);
+    tap_text("Cmd");
+    tap_text("Vínculo");
+    ok &= save(folder, "5-vida-07-ataque");
+    tap_text("Aplicar");
+    ok &= save(folder, "5-vida-08-mesa-ataque");
+    run_for(3000);
+    tap(180, 80);
+    turn(-52);
+    run_for(3000);
+    tap(80, 180);
+    turn(80);
+    run_for(3000);
+    tap(180, 180);
+    ok &= save(folder, "5-vida-09-menu");
+    tap_text("Histórico");
+    ok &= save(folder, "5-vida-10-historico");
+    tap_text("Pronto");
+    tap_text("Mana");
+    turn(2);
+    ok &= save(folder, "5-vida-11-mana");
+    tap_text("Pronto");
+    ok &= save(folder, "5-vida-12-mesa-em-jogo");
+    tap(180, 180);
+    tap_text("Lugares");
+    tap_text("Dois de\ncada lado");
+    ok &= save(folder, "5-vida-13-dois-por-lado");
+    tap(180, 180);
+    tap_text("Lugares");
+    tap_text("Um em\ncada ponta");
+    hold_at(180, 278);
+    tap_text("Contad.");
+    tap_text("Taxa");
+    turn(2);
+    drag(180, 250, 180, 110);
+    let_go();
+    run_for(800);
+    tap_text("Monarca");
+    ok &= save(folder, "5-vida-15-contadores-2");
+    tap_text("Pronto");
+    ok &= save(folder, "5-vida-15-jogador");
+    tap_text("Editar");
+    turn(5);
+    ok &= save(folder, "5-vida-16-cor");
+    tap_text("Nome");
+    tap_text("B");
+    tap_text("R");
+    tap_text("U");
+    tap_text("N");
+    tap_text("O");
+    ok &= save(folder, "5-vida-17-nome");
+    tap_text("Pronto");
+    tap_text("Deck");
+    tap_text("Novo deck");
+    tap_text("Comandante");
+    for (const char *letter = "CAPITA DA MARE"; *letter != '\0'; letter++) {
+        char key[2] = {*letter, '\0'};
+        tap_text(*letter == ' ' ? "esp" : key);
+    }
+    ok &= save(folder, "5-vida-20-comandante");
+    tap_text("Pronto");
+    tap_text("Nome");
+    tap_text("M");
+    tap_text("A");
+    tap_text("R");
+    tap_text("Pronto");
+    ok &= save(folder, "5-vida-21-deck");
+    tap_text("Pronto");
+    ok &= save(folder, "5-vida-22-decks");
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    run_for(3000);
+    ok &= save(folder, "5-vida-18-mesa-reticencias");
+    tap(180, 324);
+    ok &= save(folder, "5-vida-19-o-que-tem");
+    tap_text("Mesa");
+    hold_at(180, 278);
+    ok &= save(folder, "5-vida-23-jogador-com-deck");
+    tap_text("Mesa");
+    hold_at(80, 180);
+    ok &= save(folder, "5-vida-24-virada-jogador-2");
+    tap_text("Contad.");
+    ok &= save(folder, "5-vida-25-virada-contadores");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    hold_at(280, 180);
+    tap_text("Atacar");
+    ok &= save(folder, "5-vida-26-virada-ataque");
+    tap_text("Cancelar");
+    drag(180, 180, 180, 90);
+    ok &= save(folder, "5-vida-28-puxando");
+    let_go();
+    ok &= save(folder, "5-vida-29-menu-de-cima");
+    tap_text("Mesa");
+    drag(180, 180, 90, 180);
+    let_go();
+    ok &= save(folder, "5-vida-30-menu-da-esquerda");
+    find_and_tap("Lugares");
+    ok &= save(folder, "5-vida-31-lugares-da-esquerda");
+    tap_text("Voltar");
+    tap_text("Mesa");
+    drag(180, 180, 270, 180);
+    let_go();
+    ok &= save(folder, "5-vida-32-menu-da-direita");
+    tap_text("Mesa");
+    hold_at(180, 180);
+    run_for(95000);
+    tap(180, 180);  /* wakes the display */
+    run_for(300);
+    tap(180, 180);
+    tap_text("Resumo");
+    ok &= save(folder, "5-vida-27-resumo");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    for (int players = 3; players >= 1; players--) {
+        static const char *const counts[] = {"1", "2", "3"};
+        char name[24];
+        if (players == 3) tap(180, 180);
+        find_and_tap("Nova");
+        tap_text(counts[players - 1]);
+        tap_text("20");
+        tap_text("Começar");
+        run_for(5000);
+        snprintf(name, sizeof(name), "5-vida-14-com-%d", players);
+        ok &= save(folder, name);
+        if (players > 1) tap(180, 180);
+    }
+    tap_text("Menu");
+    find_and_tap("Sair");
+    ok &= save(folder, "5-vida-28-sair");
+    tap_text("Continuar depois");
+    return ok;
+}
+
 static int save_shots(const char *folder)
 {
     bool ok = true;
 
-    run_for(400);
-    ok &= save(folder, "1-abertura");
-    run_for(600);
-    ok &= save(folder, "2-abertura-fim");
-    run_for(1000);
+    for (int i = 0; i < 9; i++) {
+        char name[24];
+        run_for(280);
+        snprintf(name, sizeof(name), "1-abertura-%d", i);
+        ok &= save(folder, name);
+    }
+    run_for(700);
     ok &= save(folder, "3-home");
     {
         lv_area_t demo;
@@ -217,34 +429,81 @@ static int save_shots(const char *folder)
     swipe_home(-40, 30);
     turn(1);
     ok &= save(folder, "4-home-giro");
-    tap(180, 318);
+    /* By name: main/app_flags.h may leave them out of the Home. */
+    ok &= ar_app_open(&app_demo);
+    run_for(300);
     turn(2);
     ok &= save(folder, "5-demo");
     tap(180, 308);
-    turn(2);
-    tap(180, 318);
+    ok &= ar_app_open(&app_dice);
+    run_for(300);
     ok &= save(folder, "5-dados");
     tap(180, 160);
-    run_for(200);
-    ok &= save(folder, "5-dados-rolando");
-    run_for(500);
+    for (int i = 0; i < 8; i++) {
+        char name[24];
+        run_for(150);
+        snprintf(name, sizeof(name), "5-dados-rolando-%d", i);
+        ok &= save(folder, name);
+    }
+    run_for(600);
     turn(4);
     for (int i = 0; i < 4; i++) {
         tap(180, 160);
-        run_for(700);
+        run_for(1700);
     }
     ok &= save(folder, "5-dados-d20");
     for (int i = 0; i < 6; i++) {
         turn(1);
         tap(180, 160);
-        run_for(700);
+        run_for(1700);
         char name[24];
         snprintf(name, sizeof(name), "5-dados-%d", i);
         ok &= save(folder, name);
     }
-    tap(180, 308);
+    tap(180, 320);
+    ok &= save_life_shots(folder);
+    ok &= ar_app_open(&app_clock);
+    run_for(300);
+    ok &= save(folder, "5-relogio-1-sem-hora");
+    tap(180, 160);
+    ok &= save(folder, "5-relogio-2-acertar");
+    turn(5);
+    tap_text("Minuto");
+    turn(37);
+    tap_text("Pronto");
+    run_for(12000);
+    ok &= save(folder, "5-relogio-3");
+    ar_nav_pop();
     run_for(2000);  /* the Home forgets the last choice */
-    turn(4);
+    ok &= ar_app_open(&app_air);
+    run_for(300);
+    ok &= save(folder, "5-ar-1-casa");
+    ar_nav_pop();
+    run_for(400);
+    {
+        uint32_t hash = 2166136261u;
+        char space[16];
+        for (const char *id = "com.arrudeia.air"; *id != '\0'; id++) hash = (hash ^ (uint8_t)*id) * 16777619u;
+        snprintf(space, sizeof(space), "app_%08x", (unsigned)hash);
+        ar_hal_store_write_data(space, "url", "http://ha", 9);
+        ar_hal_store_write_data(space, "token", "teste", 5);
+        ar_hal_wifi_enable(true);
+        run_for(500);
+        ar_hal_wifi_connect("Praça Livre", "");
+        run_for(1500);
+        sim_http_reset();
+        ok &= ar_app_open(&app_air);
+        run_for(1200);
+        ok &= save(folder, "5-ar-2-lista");
+        tap_text("Philco");
+        run_for(400);
+        ok &= save(folder, "5-ar-3-philco");
+        ar_nav_pop();
+        ar_hal_wifi_forget();
+        ar_hal_wifi_enable(false);
+    }
+    run_for(2000);
+    turn(7);
     tap(180, 318);
     turn(1);
     ok &= save(folder, "6-ajustes");
@@ -335,7 +594,7 @@ static int save_shots(const char *folder)
     tap(180, 308);
     tap(180, 308);
     tap(180, 308);
-    ok &= ar_app_open(ar_app_at(1));
+    ok &= ar_app_open(&app_media);
     run_for(300);
     ok &= save(folder, "5-midia");
     sim_bluetooth_drop();
@@ -358,16 +617,26 @@ static int save_full_shots(const char *folder)
 {
     bool ok = true;
 
-    run_for(2000);
+    run_for(3000);
     ok &= save(folder, "8-home-cheia");
     turn(5);
     ok &= save(folder, "9-home-cheia-giro");
     return ok ? 0 : 1;
 }
 
+/* The first start after an update. */
+static int save_updated_shots(const char *folder)
+{
+    run_for(12000);
+    bool ok = save(folder, "9-atualizacao-6-terminando");
+    run_for(AR_HEALTH_STABLE_MS - 11000);
+    ok &= save(folder, "9-atualizacao-7-concluida");
+    return ok ? 0 : 1;
+}
+
 static int save_safe_shots(const char *folder)
 {
-    run_for(2000);
+    run_for(3000);
     return save(folder, "10-modo-seguro") ? 0 : 1;
 }
 
@@ -384,14 +653,14 @@ static void register_samples(void)
     static ar_app_t samples[AR_APPS_MAX];
     static char ids[AR_APPS_MAX][16];
     static const struct { const char *name; const char *icon; uint32_t color; } looks[] = {
-        {"Dados", AR_ICON_DICE, AR_COLOR_RED},          {"Timer", AR_ICON_STOPWATCH, AR_COLOR_GREEN},
+        {"Timer", AR_ICON_STOPWATCH, AR_COLOR_GREEN},
         {"Placar", AR_ICON_TROPHY, AR_COLOR_YELLOW},    {"Jogos", AR_ICON_GAMEPAD, 0xEC4899},
         {"Mesa", AR_ICON_PEOPLE, AR_COLOR_BLUE},        {"Calcular", AR_ICON_CALCULATOR, 0x14B8A6},
         {"Lista", AR_ICON_LIST, 0x6366F1},              {"Avisos", AR_ICON_BELL, AR_COLOR_RED},
         {"Conversa", AR_ICON_CHAT, 0x22C55E},
         {"Luz", AR_ICON_LIGHT, AR_COLOR_YELLOW},        {"Noite", AR_ICON_MOON, 0x8B5CF6},
-        {"Relógio", AR_ICON_CLOCK, 0x0EA5E9},           {"Favoritos", AR_ICON_STAR, AR_COLOR_ORANGE},
-        {"Energia", AR_ICON_BOLT, AR_COLOR_GREEN},      {"Música", AR_ICON_MUSIC, 0xEC4899},
+        {"Favoritos", AR_ICON_STAR, AR_COLOR_ORANGE},
+        {"Energia", AR_ICON_BOLT, AR_COLOR_GREEN},
     };
     for (size_t i = 0; i < sizeof(looks) / sizeof(looks[0]); i++) {
         snprintf(ids[i], sizeof(ids[i]), "sample.%u", (unsigned)i);
@@ -474,6 +743,7 @@ int main(int argc, char **argv)
 {
     bool full = false;
     bool safe = false;
+    bool updated = false;
     const char *shots = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -481,14 +751,17 @@ int main(int argc, char **argv)
             full = true;
         } else if (strcmp(argv[i], "--safe") == 0) {
             safe = true;
+        } else if (strcmp(argv[i], "--updated") == 0) {
+            updated = true;
         } else if (strcmp(argv[i], "--shots") == 0 && i + 1 < argc) {
             shots = argv[++i];
         } else {
-            fprintf(stderr, "usage: %s [--full | --safe] [--shots DIR]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--full | --safe | --updated] [--shots DIR]\n", argv[0]);
             return 2;
         }
     }
     sim_board_start();
+    sim_version_on_trial = updated;
     sim_restart = safe ? AR_RESTART_CRASH : AR_RESTART_NORMAL;
     for (int i = 0; i < (safe ? AR_HEALTH_CRASHES_MAX : 1); i++) ar_health_start();
     if (!safe) apps_register();
@@ -496,5 +769,6 @@ int main(int argc, char **argv)
     ar_shell_start();
     if (shots == NULL) return run_window();
     if (safe) return save_safe_shots(shots);
+    if (updated) return save_updated_shots(shots);
     return full ? save_full_shots(shots) : save_shots(shots);
 }

@@ -45,6 +45,7 @@ uint32_t ar_shell_step(void)
             shell_wifi_restore();
             shell_bluetooth_restore();
         }
+        if (ar_health_trial_left_ms() > 0) ar_nav_push(&shell_finishing_screen, NULL);
     }
     uint32_t idle_ms = lv_timer_handler();
     if (ready) shell_rest_process();

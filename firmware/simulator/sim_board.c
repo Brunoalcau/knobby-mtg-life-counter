@@ -9,6 +9,7 @@
 
 uint32_t sim_now_ms;
 uint32_t (*sim_random)(void);
+int64_t sim_time;
 uint16_t sim_pixels[AR_DISPLAY_SIZE * AR_DISPLAY_SIZE];
 sim_pointer_t sim_pointer;
 ar_restart_t sim_restart;
@@ -45,6 +46,8 @@ bool ar_hal_version_on_trial(void) { return sim_version_on_trial; }
 void ar_hal_version_accept(void) { sim_version_on_trial = false; }
 ar_hal_memory_t ar_hal_internal_memory(void) { return (ar_hal_memory_t){0}; }
 uint32_t ar_hal_millis(void) { return sim_now_ms; }
+int64_t ar_hal_time(void) { return sim_time != 0 ? sim_time + sim_now_ms / 1000 : 0; }
+void ar_hal_set_time(int64_t utc) { sim_time = utc - sim_now_ms / 1000; }
 uint32_t ar_hal_random(void) { return sim_random != NULL ? sim_random() : arc4random(); }
 void ar_hal_set_brightness(uint8_t percent) { sim_brightness = percent; }
 size_t ar_hal_free_memory(void) { return 0; }

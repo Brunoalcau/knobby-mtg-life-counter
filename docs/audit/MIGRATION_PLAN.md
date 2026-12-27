@@ -31,8 +31,12 @@ As fases abaixo usam a numeração da especificação do dono.
 | Recursos do aparelho (parte da fase 3) | Passa nos testes do simulador e compila para a placa: 1.342.848 B. Gravado em 26/12/2026; falta conferir a tela na placa |
 | Movimento, som, microfone, cartão SD, tensão e Bluetooth (partes das fases 3, 6 e 7) | Telas e regras passam nos testes do simulador. Gravado em 26/12/2026: 1.838.816 B, iniciou sem travar. **Bluetooth liga, desliga e religa na placa. O sensor de movimento não respondeu.** Som, microfone, cartão e tensão: falta conferir |
 | Controle de mídia por Bluetooth, com pareamento (parte da fase 7) | Passa nos testes do simulador. Gravado em 26/12/2026: 1.899.744 B. **Pareou na placa com um aparelho, com conexão cifrada.** Também reconectou sozinha depois de reiniciar. Falta conferir as teclas e testar Mac e iPhone |
-| App Dados (parte da fase 9) | Moeda e dados de 4, 6, 8, 10, 12 e 20 lados. Usa só o SDK, que ganhou `ar_app_random`. Passa nos testes do simulador e compila: 1.917.888 B. Gravado em 26/12/2026 e iniciou sem travar. **Falta conferir o app na placa** |
-| Volta automática de versão (parte da fase 8) | Lado da plataforma com testes no simulador; falta provar na placa |
+| App Dados (parte da fase 9) | **Versão 0.2, a pedido do dono em 26/12/2026:** os dados rolam dentro dos anéis da abertura (peça comum `ar_rings`). Passa nos testes do simulador; falta gravar e medir os quadros na placa. Versão 0.1: Moeda e dados de 4, 6, 8, 10, 12 e 20 lados. Usa só o SDK, que ganhou `ar_app_random`. Passa nos testes do simulador e compila: 1.917.888 B. Gravado em 26/12/2026 e iniciou sem travar. **Falta conferir o app na placa** |
+| Volta automática de versão (parte da fase 8) | Lado da plataforma com testes no simulador; provas na placa em andamento (ver Atualização) |
+| App Vida (início da fase 11) | O dono autorizou em 26/12/2026. Contador para 1 a 4 jogadores, só com o SDK, que ganhou `ar_app_save_data`. Passa nos testes do simulador e compila: 1.993.440 B. A primeira versão (0.1, 1.950.544 B) foi gravada pelo dono às 14:25 de 26/12/2026, com o hash conferido, e não foi testada na placa. A 0.4 teve as telas aprovadas e foi gravada pelo dono por volta das 15:50, com o hash conferido; falta testar na placa. **Versão 0.5 e app Relógio: telas aprovadas e gravados às 16:13, com o hash conferido e início sem erro novo; falta testar em uso. Versão 0.5.2 (escolha dos lugares e menu virado): gravada pelo dono em 26/12/2026, com o hash conferido; falta testar em uso. Versão 0.5.3 (segurar − ou + muda de 10 em 10): gravada pelo dono em 26/12/2026; ele usou na placa e disse que deu certo** |
+| Abertura nova | A pedido do dono (26/12/2026): painel de anéis em azul neon no estilo do GIF que ele mostrou, com quatro lugares em volta e o nome no centro. O desenho é próprio (`arrudeia_ui/rings/generate.py`); o GIF, de origem não confirmada, não foi usado. Dura 2,6 s (era 1,3 s), e tocar ou girar pula. Usa cerca de 757 KB de PSRAM (calculado), devolvidos ao terminar. Passa nos testes do simulador e compila para a placa. Falta gravar, medir os quadros e o tempo até a Home, que deve passar da meta de 3 s (cerca de 4,1 s, calculado) |
+| Salas entre aparelhos (parte da fase 7) | Em andamento no simulador. Na placa, o recurso responde "não disponível" |
+| App Ar (Home Assistant) | Pedido do dono em 26/12/2026. A plataforma ganhou HTTP no SDK, sem travar a tela. O app vê, liga, desliga, põe no gelo e muda o grau de `climate.ar_condicionado_philco_smart` e `climate.ar_quarto`. Passa nos testes do simulador. **Falta conferir as telas e gravar na placa.** O token fica na Flash sem cifra, como a senha do Wi-Fi, e fora do log |
 | Fases 1 a 10 | Iniciadas só no que as entregas acima usam |
 
 ## O que acontece com o código atual
@@ -136,7 +140,7 @@ Com o app Dados, em 26/12/2026: um boot, 20 s de log, uso leve. Por período de 
 | 8. OTA | Atualização A/B assinada, com rollback | Atualização interrompida se recupera |
 | 9. SDK | API completa e documentada; Demo como referência | App novo criado só com a documentação |
 | 10. Validação | Testes, estresse, segurança, documentação | 24 h sem reinício nem queda de heap |
-| **11. Magic** | Contador como app sobre o SDK | **Só após aprovação explícita da fundação** |
+| **11. Magic** | Contador como app sobre o SDK | **Iniciada com autorização do dono em 26/12/2026** (ver App Vida) |
 | 12. Futuro | Outros apps, celular, loja | Fora do escopo atual |
 
 O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O backup da Flash permite voltar ao firmware atual da placa.
@@ -150,6 +154,7 @@ O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O b
 | D2 | Qual visual preservar | O deste repositório | Na aprovação das telas |
 | D3 | Licença: GPL-3.0 ou código próprio | `firmware/` foi escrito sem copiar `arrudeia/`, então as duas opções continuam possíveis | Antes de distribuir ou de copiar código |
 | D4 | Manter K518 e K718 (S3) | Congelar em `arrudeia/` | Até a fase 1 |
+| D5 | Loja com apps baixados um a um | **Decidido em 26/12/2026:** autorizada só a prova de viabilidade (o app Dados em WebAssembly, isolado, na placa), depois das provas da fase 8. No começo, só o dono publica. A regra de não carregar código externo continua valendo para o resto | Rever com o resultado: quadro de até 16,7 ms e app travado que possa ser fechado |
 
 ## Wi-Fi
 
@@ -164,7 +169,9 @@ O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O b
   - Trocar potência (20 ou 11 dBm) e modo (com ou sem 802.11ax) não explicou as falhas: três das quatro combinações conectaram ao menos uma vez e todas falharam em outras. O teste foi retirado.
   - Depois de uma falha, o driver pode ficar em "conectando" e recusar tudo. Por isso cada nova tentativa reinicia o rádio.
   - **Causa não identificada.** O dono relatou que melhora a 2 ou 3 metros do roteador, mas duas inicializações falharam 5 vezes seguidas no primeiro minuto (motivo 2), uma com sinal de -44 a -48 dBm e outra de -35 a -45 dBm. Só a distância não explica.
-  - A testar: outro roteador ou o celular (separa roteador de placa) e calibração completa do rádio.
+  - Medido depois, na rede de casa e com sinal forte: 22 a 100% de perda no ping, atrasos de 0,3 a 0,9 s e downloads parados. Conexões por potência: 20 dBm, 4 de 16; 13 dBm, 2 de 15; 8,5 dBm, 8 de 15. São poucas amostras, e nada foi mudado no código. Desligar o Bluetooth não resolveu.
+  - **No celular (Acesso Pessoal)** conectou na 1ª tentativa, com 60 de 60 pings, 0,08 s em média, e baixou o arquivo de 2,1 MB em 18 a 33 s. Uma medida anterior no celular foi mais lenta (39 de 40, 0,9 s). Isso aponta para a combinação da placa com o roteador de casa, mas não prova.
+  - A testar: ajustes do roteador, outro roteador, calibração completa do rádio e antena.
 - Início seguinte à gravação das 9:57 de 26/12/2026: 5 falhas em 5 tentativas no primeiro minuto, com sinal de -40 a -47 dBm. Os motivos alternaram entre 2 e 15.
 - Início seguinte à gravação com Bluetooth, em 26/12/2026: 3 falhas (motivos 15, 4 e 2) e conexão na 4ª tentativa, aos 53 s, com sinal de -37 dBm. O Bluetooth foi ligado aos 37 s, durante essa tentativa, e não impediu a conexão.
 - **Medido com Wi-Fi e Bluetooth ligados** (75 s de log): 0 eventos perdidos. Memória interna livre de 193 KB só com Wi-Fi e 160 KB com os dois; mínimo de 125 KB. Quadro com P95 de até 8,4 ms. Giro até a tela de 86 a 203 ms: provável efeito da medida, porque a tela de Bluetooth não reage ao giro e só redesenha a cada 200 ms.
@@ -211,17 +218,53 @@ O simulador acompanha todas as fases. Cada fase é entregue em PRs pequenos. O b
 - **Falta na placa:** cortar a energia várias vezes durante a gravação. O simulador não reproduz uma gravação de Flash interrompida.
 - Um app que salva vários números ligados entre si ainda não tem como gravá-los juntos. Avaliar no SDK (fase 9).
 
+## App Vida (fase 11)
+
+- O nome não usa a marca do jogo, e não há símbolos nem imagens da Wizards. A política de fãs dela proíbe marcas e logotipos.
+- **Versão 0.4:** refeita para cobrir o que o contador antigo do dono já fazia. Mesa em fatias com 1 a 4 jogadores (um ou dois por lado), − e + no toque, ataque arrastando de um jogador a outro ou ao centro, contadores com ícones, "..." na mesa que abre o que o jogador tem, turnos, sorteio de quem começa, tempo, histórico, mana, dia e noite, nome e 18 cores por jogador.
+- **Versão 0.5:** as telas de cada jogador viram para ele (dá para desligar no menu), até 8 decks com comandante e parceiro, e um resumo com o tempo total, o tempo na vez de cada um e a vida em barras. Numa tela virada, o gesto de voltar é o da pessoa que lê.
+- **Versão 0.5.1:** com 4 jogadores, a pessoa escolhe em duas mesas desenhadas se fica um em cada ponta ou dois de cada lado, ao começar ou pelo menu, em Lugares.
+- **Versão 0.5.3:** segurar − ou + na mesa muda 10 pontos, e mais 10 a cada 0,6 s enquanto segura. Conta como uma jogada só ao desfazer. Segurar o número continua abrindo o jogador.
+- **Versão 0.6 (salas, etapa 1):** um aparelho por pessoa. Quem cria a sala guarda a partida e mostra um código de 8 números; os outros entram com ele, veem a vida de todos e só mudam o que é seu. Quem cai volta ao mesmo lugar, e quem chega tarde espera a próxima. A partida da mesa fica guardada e volta ao sair. Nada da sala é salvo, e os nomes dos outros são esquecidos quando ela acaba. **Só funciona entre simuladores no mesmo computador:** na placa a opção não aparece até a etapa 2 (rádio). Testado com um processo por aparelho (`room_tests` e `test_life_room`).
+- **Versão 0.5.4:** Sair pergunta o que fazer com a partida: continuar depois ou encerrar. Encerrada, o app volta a abrir em Nova partida; nomes, cores e decks ficam. Pedido do dono em 26/12/2026; falta gravar.
+- **Versão 0.5.2:** puxar o centro da mesa para um lado abre o menu virado para esse lado. Um toque simples o abre virado para quem está na vez. As telas do menu viram junto.
+- **Ainda não tem, comparado com o antigo:** salas entre aparelhos (dependem da fase 7 e de um canal privado e autenticado). Os dados e o relógio são apps separados.
+- Os nomes de decks e comandantes são digitados pela pessoa. O app não traz lista de cartas.
+- **Desfazer** devolve a jogada inteira (vida e dano de comandante juntos), até 30 jogadas, inclusive uma nova partida aberta por engano. As jogadas anteriores não ficam guardadas ao desligar.
+- **Partida salva** em um valor único. Um corte de energia pode perder os últimos 2 segundos, mas não deixa a vida e o dano em desacordo.
+- **LGPD:** o nome é opcional, tem até 8 letras e fica só no aparelho, sem cifra. Não vai para o log nem é transmitido. Apagar as letras apaga o nome guardado.
+- **Comparação:** nenhum código, texto ou desenho do Soul Dial, do Lifetap ou do contador antigo (GPL-3.0) foi copiado.
+- **Defeito do contador antigo a não repetir:** nele, desfazer um ataque só mexe na vida do último alvo.
+- **Situação:** o dono aprovou as telas da 0.4 e a gravou em 26/12/2026; o uso na placa ainda não foi conferido. A 0.5 também foi aprovada e gravada no mesmo dia.
+- **Falta:** conferir na placa se a mesa, as telas viradas e a rolagem delas ficam fluidas.
+
+## App Relógio
+
+- Mostra hora, data e segundos. Sem saber a hora, mostra "--:--": não inventa.
+- A hora vem da internet quando o Wi-Fi conecta (servidores públicos `pool.ntp.org`, que veem só o endereço IP) ou é acertada à mão. O fuso é escolhido no app; o padrão é UTC-3.
+- Não há bateria de relógio conhecida na placa: ao desligar, a hora se perde até a próxima conexão ou acerto.
+- **Falta:** conferir a hora da internet na placa. O simulador não testa essa parte.
+
 ## Atualização (fase 8)
 
 - **Feito:** volta automática. Uma versão instalada por atualização fica em teste por 30 s de uso. Se a placa reiniciar antes disso, por erro ou por ser desligada, o bootloader volta à versão anterior. Gravar pelo cabo não entra em teste.
-- Testado só o lado da plataforma, no simulador. **Falta provar na placa**, instalando uma versão que trava de propósito.
-- **Feito, só no simulador:** tela em Ajustes, Atualização: procurar, baixar com porcentagem, cancelar e reiniciar. O aparelho só procura quando a pessoa toca. Ajustes pendentes são salvos antes de reiniciar.
-- **Compila para a placa, sem teste nela:** baixar por HTTPS, recusar outro produto ou versão que não seja mais nova e conferir a assinatura antes de escolher a versão baixada.
+- **Feito:** tela em Ajustes, Atualização: procurar, baixar com porcentagem, cancelar e reiniciar. O aparelho só procura quando a pessoa toca. Ajustes pendentes são salvos antes de reiniciar.
+- **Feito:** baixar por HTTPS, recusar outro produto ou versão que não seja mais nova e conferir a assinatura antes de escolher a versão baixada.
 - Sem chave e endereço configurados, a tela mostra "Não disponível". Esse é o padrão do repositório. `scripts/setup-updates.sh` liga os dois só no computador de quem publica.
 - **Só chave RSA de 3072 bits.** Em 26/12/2026 uma compilação de teste com chave ECDSA terminou sem erro, mas conferindo RSA: pela documentação do ESP-IDF, o app não passaria na própria conferência e reiniciaria sem parar. Não chegou à placa. O script agora recusa outra chave.
 - Quem perde a chave não publica mais atualizações: cada aparelho precisaria ser gravado pelo cabo.
 - **LGPD:** o aparelho não envia nome nem identificador. O servidor vê o endereço IP, como em qualquer acesso.
-- **Falta provar na placa:** atualização boa, download interrompido, arquivo com outra assinatura e versão que trava.
+- **Provas na placa em 26/12/2026**, com chave, certificado e servidor temporários:
+
+| Prova | Resultado |
+|---|---|
+| Download interrompido | **Passou** (log), numa queda real do Wi-Fi: continuou na 0.1.0, sem reiniciar |
+| Arquivo com outra assinatura | **Passou** 2 vezes (log): recusado com `ESP_ERR_OTA_VALIDATE_FAILED` |
+| Atualização boa | **Parcial:** a 0.1.1 baixou, passou na assinatura e iniciou (log). O dono viu a 0.1.1 depois de 1 minuto. Falta ver no log a versão ser aceita |
+| Versão que trava | **Falta** |
+
+- Desligar antes dos 30 s trouxe a versão anterior de volta, segundo o dono (não visto no log). Ele entendeu isso como falha, e por isso foi criado o aviso abaixo.
+- **Aviso (gravado na placa em 26/12/2026, ainda não visto em uso nela):** depois de atualizar, a tela mostra a contagem com "Terminando... Não desligue." e, no fim, "Atualizado". O dono aprovou as telas e manteve os 30 s.
 - O ESP-IDF confere a assinatura do app sem Secure Boot e sem eFuse. Isso protege a atualização pela rede, mas não contra quem tem a placa e um cabo.
 - **Decisões do dono:** onde hospedar os arquivos e onde guardar a chave de assinatura (nunca no repositório).
 

@@ -12,6 +12,7 @@
 extern uint32_t sim_now_ms;
 /* Replaces the random numbers. NULL: real ones. */
 extern uint32_t (*sim_random)(void);
+extern int64_t sim_time;  /* UTC when sim_now_ms was 0, or 0 while unknown */
 extern uint16_t sim_pixels[AR_DISPLAY_SIZE * AR_DISPLAY_SIZE];  /* RGB565 */
 
 typedef struct {
@@ -38,7 +39,7 @@ typedef struct {
         char space[16];
         char key[16];
         size_t size;
-        uint8_t data[128];
+        uint8_t data[256];
     } records[64];
 } sim_store_t;
 /* May point to memory that outlives the program, to start again from it. */
@@ -67,3 +68,10 @@ extern bool sim_update_supported;
 extern const char *sim_update_offer;
 extern int sim_update_failure;  /* ar_update_failure_t of the next step, or -1 */
 extern int sim_restarts;
+
+/* Rooms: other simulators of this computer that use the same port. */
+extern bool sim_room_supported;
+extern uint16_t sim_room_port;
+
+/* Made-up Home Assistant of the simulator. Token: "teste". */
+void sim_http_reset(void);

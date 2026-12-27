@@ -1,0 +1,245 @@
+#pragma once
+
+#include "app_life.h"
+#include "life_game.h"
+
+/* Shared by the files of this app. */
+
+#define LIFE_DISPLAY_SIZE 360
+#define LIFE_MOVE_MS 2500  /* a pause this long ends a move */
+#define LIFE_NOBODY -1
+
+typedef enum {
+    PAGE_TABLE, PAGE_PLAYER, PAGE_COUNTERS, PAGE_MARKS, PAGE_SEAT, PAGE_TEXT, PAGE_DECKS, PAGE_DECK, PAGE_ATTACK,
+    PAGE_MANA, PAGE_MENU, PAGE_HISTORY, PAGE_STATS, PAGE_NEW, PAGE_SEATING, PAGE_LEAVE,
+    PAGE_ROOM, PAGE_ROOM_CODE, PAGE_MINE,  /* one device for each player */
+} life_page_t;
+
+#define LIFE_ROWS_MAX 18
+
+/* How each seat looks. It stays from one game to the next. A name is personal
+ * data: it is optional, stays in this device, and is never logged or sent. */
+#define LIFE_SEATS_VERSION 1
+#define LIFE_NAME_MAX 8
+#define LIFE_COLOR_COUNT 18
+typedef struct {
+    uint8_t version;
+    uint8_t color[LIFE_PLAYERS_MAX];  /* in the palette; never the same for two */
+    char name[LIFE_PLAYERS_MAX][LIFE_NAME_MAX + 1];  /* A to Z and space; "" for none */
+} life_seats_t;
+
+/* A deck, kept to be chosen again. Free while version is 0. */
+#define LIFE_DECK_VERSION 1
+#define LIFE_DECKS_MAX 8
+#define LIFE_DECK_NAME_MAX 14
+#define LIFE_COMMANDER_NAME_MAX 20
+typedef struct {
+    uint8_t version;
+    char name[LIFE_DECK_NAME_MAX + 1];
+    char commander[LIFE_COMMANDER_NAME_MAX + 1];
+    char partner[LIFE_COMMANDER_NAME_MAX + 1];
+} life_deck_t;
+
+/* Seconds of this game while the app is open. */
+typedef struct {
+    uint32_t total;
+    uint32_t turn[LIFE_PLAYERS_MAX];  /* in the turns of each player */
+} life_times_t;
+
+/* A game with one device for each player. */
+#define LIFE_ROOM_MS 50
+#define LIFE_ROOM_START 40
+typedef enum { LIFE_NO_ROOM, LIFE_ROOM_HOST, LIFE_ROOM_GUEST } life_role_t;
+typedef struct {
+    life_role_t role;
+    ar_app_room_t link;
+    int seat;            /* of this device */
+    bool playing;
+    uint8_t present;     /* one bit per seat */
+    uint8_t number;      /* of this game in the room */
+    int quiet_ms;        /* since the last message out (host) or in (guest) */
+
+    /* Host. */
+    bool changed;        /* the others do not know yet */
+    bool choosing;       /* setting up the next game */
+    uint8_t start;
+    uint32_t token[LIFE_PLAYERS_MAX];
+    int place_seat[AR_APP_ROOM_GUESTS_MAX];
+    uint16_t visit[AR_APP_ROOM_GUESTS_MAX];
+
+    /* Guest. */
+    uint32_t own_token;
+    bool was_joined;
+    bool joining;
+    char typed[AR_APP_ROOM_CODE_DIGITS + 1];
+
+    /* How much each life changed a moment ago. */
+    int16_t seen[LIFE_PLAYERS_MAX];
+    int16_t before[LIFE_PLAYERS_MAX];
+    int change_left_ms[LIFE_PLAYERS_MAX];
+
+    /* The game of the table waits here, with its people. */
+    life_game_t kept_game;
+    life_times_t kept_times;
+    life_seats_t kept_seats;
+    uint8_t kept_seat_deck[LIFE_PLAYERS_MAX];
+
+    const char *notice;  /* shown once */
+    bool leave_armed;    /* the next tap leaves */
+    lv_obj_t *chip[LIFE_PLAYERS_MAX];
+    lv_obj_t *pass;
+} life_room_t;
+
+typedef struct {
+    life_game_t game;
+    life_room_t room;
+    life_seats_t seats;
+    life_deck_t decks[LIFE_DECKS_MAX];
+    uint8_t seat_deck[LIFE_PLAYERS_MAX];  /* deck + 1, or 0 */
+    bool face_players;   /* the pages of a player are turned to that player */
+    life_times_t times;
+    int second_ms;
+
+    life_page_t page;
+    lv_obj_t *page_box;
+    int player;          /* the one who is lit, or LIFE_NOBODY */
+    int menu_player;     /* the menu and its pages are turned to this one */
+    bool hub_held;       /* this press already passed the turn */
+
+    int move_player;
+    life_what_t move_what;
+    int move_left_ms;    /* 0: no move in progress */
+
+    int new_players;
+    int new_start;
+    int seating_turned;
+    bool seating_begins;  /* choosing the places begins the new game */
+
+    /* The draw of who begins. */
+    int spin_left;
+    int begins_left_ms;
+
+    int attack_from;
+    unsigned attack_targets;
+    int attack_amount;
+    unsigned attack_kind;
+
+    life_page_t seat_back;
+    int deck;            /* the one being edited */
+    bool erase_armed;    /* the next tap erases it */
+    char *text;          /* being typed */
+    int text_max;
+    const char *text_hint;
+    life_page_t text_back;
+
+    /* The table. */
+    lv_obj_t *table;
+    lv_obj_t *seat_life[LIFE_PLAYERS_MAX];
+    lv_obj_t *seat_note[LIFE_PLAYERS_MAX];
+    lv_obj_t *hub;
+    lv_obj_t *hub_turn;
+    uint8_t seat_look[LIFE_PLAYERS_MAX];
+    lv_point_t pressed_at;
+    int drag_to;         /* player under the finger, LIFE_PLAYERS_MAX for all, or LIFE_NOBODY */
+    bool dragging;
+    int hold_amount;     /* what this press adds while it lasts, or 0 */
+    uint32_t hold_at;
+
+    /* The other pages. */
+    lv_obj_t *life;
+    lv_obj_t *note;
+    lv_obj_t *undo;
+    lv_obj_t *arc;
+    lv_obj_t *title;
+    lv_obj_t *list;
+    lv_obj_t *row_value[LIFE_ROWS_MAX];
+    life_what_t row_what[LIFE_ROWS_MAX];
+    int row_count;
+    int focus;
+    lv_obj_t *choice[LIFE_PLAYERS_MAX];
+    lv_obj_t *option[3];
+    lv_obj_t *swatch[LIFE_COLOR_COUNT];
+} life_app_t;
+
+#define LIFE_LOSS 0xFF8A80
+#define LIFE_GAIN AR_COLOR_GREEN
+#define LIFE_TURN 0x0A9B6E  /* under white text */
+
+extern const uint32_t life_palette[LIFE_COLOR_COUNT];
+lv_color_t life_seat_color(const life_app_t *app, int player);  /* under white text */
+lv_color_t life_text_color(const life_app_t *app, int player);  /* the same, on black */
+/* The name, or "J1" and "Jogador 1". */
+const char *life_seat_short(const life_app_t *app, int player);
+const char *life_seat_long(const life_app_t *app, int player);
+
+void life_open_page(ar_app_context_t *context, life_page_t page);
+/* Changes the player who is lit. Close changes of the same thing are one move. */
+void life_turn_value(ar_app_context_t *context, life_what_t what, int amount);
+void life_save(ar_app_context_t *context);
+void life_refresh(life_app_t *app);
+/* Changes that do not depend on who is lit. */
+void life_change(ar_app_context_t *context, int player, life_what_t what, int amount);
+void life_apply_attack(ar_app_context_t *context, int from, unsigned targets, int amount, unsigned kind);
+void life_apply_pass(ar_app_context_t *context);
+void life_apply_day(ar_app_context_t *context);
+/* Passes the turn, or asks the host to. */
+void life_pass(ar_app_context_t *context);
+/* Opens the attack of who is lit on target, or on the next one still in the game. */
+void life_start_attack(ar_app_context_t *context, int target);
+
+void life_set_text(lv_obj_t *label, const char *text);
+void life_set_number(lv_obj_t *label, int number);
+/* The marks of a player as icons and numbers, or words in the usual font. */
+void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int most);
+void life_show_words(lv_obj_t *label, const char *text, const lv_font_t *font);
+/* How much life the move in progress took from or gave to this player. */
+int life_move_change(const life_app_t *app, int player);
+
+/* Parts of a page. */
+int life_index_of(lv_event_t *event);  /* the number a button carries */
+/* Two buttons side by side at the bottom. Returns the label of the first. */
+lv_obj_t *life_add_bottom(ar_app_context_t *context, lv_obj_t *box, const char *left, lv_event_cb_t on_left,
+                          const char *right, lv_event_cb_t on_right);
+void life_add_done(ar_app_context_t *context, lv_obj_t *box, const char *text, lv_event_cb_t on_clicked);
+void life_start_list(life_app_t *app, lv_obj_t *box, const char *title);
+
+/* The room. */
+bool life_in_room(const life_app_t *app);
+void life_room_work(ar_app_context_t *context);  /* every LIFE_ROOM_MS */
+void life_room_changed(life_app_t *app);         /* the game of this room changed here */
+int life_room_change(const life_app_t *app, int player);
+void life_room_ask_add(ar_app_context_t *context, life_what_t what, int amount);
+void life_room_ask_attack(ar_app_context_t *context, unsigned targets, int amount, unsigned kind);
+void life_room_ask_pass(ar_app_context_t *context);
+void life_room_ask_day(ar_app_context_t *context);
+void life_room_build(ar_app_context_t *context, lv_obj_t *box);
+void life_code_build(ar_app_context_t *context, lv_obj_t *box);
+void life_code_refresh(life_app_t *app);
+void life_mine_build(ar_app_context_t *context, lv_obj_t *box);
+void life_mine_refresh(life_app_t *app);
+
+/* What the keyboard here can type, and ends inside size. */
+bool life_text_valid(const char *text, size_t size);
+bool life_seats_valid(const life_seats_t *seats);
+
+/* Name, colour and deck of each player. */
+void life_seats_load(ar_app_context_t *context);
+/* What to call the deck and the commander, or NULL when there is none. */
+const char *life_deck_of(const life_app_t *app, int player);
+const char *life_commander_of(const life_app_t *app, int player);
+void life_set_color(ar_app_context_t *context, int color);
+void life_seat_build(ar_app_context_t *context, lv_obj_t *box);
+void life_seat_refresh(life_app_t *app);
+void life_text_build(ar_app_context_t *context, lv_obj_t *box);
+void life_text_refresh(life_app_t *app);
+void life_decks_build(ar_app_context_t *context, lv_obj_t *box);
+void life_deck_build(ar_app_context_t *context, lv_obj_t *box);
+
+/* Which way this player reads: degrees clockwise. */
+int life_facing(const life_state_t *state, int player);
+void life_table_build(ar_app_context_t *context, lv_obj_t *box);
+void life_table_refresh(life_app_t *app);
+/* The two ways for four people to sit, as pictures. The button carries 1 for
+ * two per side, and 0 for one per side. The pictures match the table even when
+ * the page is turned by this many degrees. */
+void life_seating_build(ar_app_context_t *context, lv_obj_t *box, int turned, lv_event_cb_t on_chosen);

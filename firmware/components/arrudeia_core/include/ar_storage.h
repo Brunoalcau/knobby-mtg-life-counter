@@ -11,7 +11,7 @@
  * value, but it can fall between two values: what must change together belongs
  * in one ar_storage_set_data(). */
 #define AR_STORAGE_DELAY_MS 2000
-#define AR_STORAGE_DATA_MAX 80  /* bytes */
+#define AR_STORAGE_DATA_MAX 256  /* bytes; a Home Assistant token fits in one key */
 
 /* Names have at most 15 characters. */
 int32_t ar_storage_get(const char *space, const char *key, int32_t fallback);

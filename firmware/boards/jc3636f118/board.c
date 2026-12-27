@@ -19,6 +19,9 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include <sys/time.h>
+#include <time.h>
+
 #define BACKLIGHT_DUTY_MAX 1023  /* 10 bits */
 
 static const char *TAG = "board";
@@ -55,6 +58,21 @@ ar_part_state_t ar_hal_part(ar_part_t part)
 uint32_t ar_hal_millis(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+/* The chip starts counting from 1970. */
+#define KNOWN_TIME 1767225600  /* 1 Jan 2026 */
+
+int64_t ar_hal_time(void)
+{
+    time_t now = time(NULL);
+    return now >= KNOWN_TIME ? now : 0;
+}
+
+void ar_hal_set_time(int64_t utc)
+{
+    const struct timeval now = {.tv_sec = (time_t)utc};
+    settimeofday(&now, NULL);
 }
 
 /* With the radio off this is not good enough for secrets, only for games. */

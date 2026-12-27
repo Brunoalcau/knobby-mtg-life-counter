@@ -41,6 +41,7 @@ Placa conectada: **JC3636F118**. Este repositório só conhece K518 e K718, amba
 | Microfone | Driver pronto, não testado na placa. A escala do nível é estimada | Recursos → Microfone: comparar silêncio, fala e palma |
 | SD | Driver pronto, não testado na placa | Recursos → Cartão SD: sem cartão, com FAT32 e com um cartão ilegível |
 | Bluetooth | Pareou com um aparelho, com conexão cifrada e o Wi-Fi ligado (26/12/2026) | Volume, tocar, próxima e anterior no Mac e no iPhone; reconectar depois de reiniciar; recusar código; esquecer e parear de novo |
+| Wi-Fi | Falha muito na rede de casa, mesmo com sinal forte; no Acesso Pessoal do celular funcionou bem (26/12/2026). Causa não identificada. Medidas no [plano](MIGRATION_PLAN.md#wi-fi) | Outro roteador, ajustes do roteador, calibração completa do rádio e antena |
 | Revisão v0.0 do chip | Pode ter errata | Consultar a errata da Espressif |
 
 ## Restrições

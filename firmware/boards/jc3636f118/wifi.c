@@ -6,6 +6,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -30,6 +31,7 @@
 #define FIRST_LINK_MS 4000
 #define SCAN_RECORDS 40         /* one name may come from several routers */
 
+#define TIME_SERVER "pool.ntp.org"
 #define STORE_SPACE "wifi"
 #define STORE_KEY "network"
 #define STORE_VERSION 1
@@ -470,6 +472,8 @@ static void on_address(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     (void)base;
     (void)id;
+    /* Asks the public time servers. They see the address, and nothing else. */
+    esp_netif_sntp_start();
     send(MSG_ONLINE, ((ip_event_got_ip_t *)data)->ip_info.ip.addr);
 }
 
@@ -486,6 +490,11 @@ static esp_err_t prepare_driver(void)
     err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
     if (esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") == NULL) esp_netif_create_default_wifi_sta();
+    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG(TIME_SERVER);
+    sntp.start = false;  /* only with a network */
+    sntp.wait_for_sync = false;
+    err = esp_netif_sntp_init(&sntp);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
     err = esp_wifi_init(&config);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
     /* This file decides what is remembered, not the driver. */

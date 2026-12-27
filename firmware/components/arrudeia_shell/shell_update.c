@@ -1,5 +1,6 @@
 #include "shell_screens.h"
 #include "ar_hal.h"
+#include "ar_health.h"
 #include "ar_hal_update.h"
 #include "ar_hal_wifi.h"
 #include "ar_storage.h"
@@ -73,7 +74,7 @@ static void refresh(lv_timer_t *unused)
         lv_label_set_text_fmt(state_label, "%d%%", update.percent);
         break;
     case AR_UPDATE_READY:
-        lv_snprintf(text, sizeof(text), "Reinicie para usar\na versão %s", update.version);
+        lv_snprintf(text, sizeof(text), "Depois de reiniciar, espere %d s.\nNão desligue antes.", AR_HEALTH_STABLE_MS / 1000);
         show("Tudo pronto", text, AR_COLOR_GREEN, "Reiniciar", restart);
         break;
     default:
@@ -127,4 +128,68 @@ const ar_screen_t shell_update_screen = {
     .name = "update",
     .create = update_create,
     .destroy = update_destroy,
+};
+
+/* ---------- after the restart ---------- */
+
+#define DONE_MS 2500
+
+static uint32_t done_ms;
+
+static void finishing_refresh(lv_timer_t *unused)
+{
+    uint32_t left_ms = ar_health_trial_left_ms();
+    (void)unused;
+
+    if (left_ms > 0) {
+        lv_arc_set_value(arc, (int)(AR_HEALTH_STABLE_MS - left_ms));
+        lv_label_set_text_fmt(state_label, "%d s", (int)((left_ms + 999) / 1000));
+        return;
+    }
+    if (done_ms == 0) {
+        done_ms = lv_tick_get();
+        lv_arc_set_value(arc, AR_HEALTH_STABLE_MS);
+        lv_obj_set_style_arc_color(arc, lv_color_hex(AR_COLOR_GREEN), LV_PART_INDICATOR);
+        lv_obj_set_style_text_color(icon, lv_color_hex(AR_COLOR_GREEN), 0);
+        lv_label_set_text(state_label, "Atualizado");
+        lv_label_set_text_fmt(detail, "Versão %s", ar_hal_board()->version);
+    } else if (lv_tick_elaps(done_ms) >= DONE_MS) {
+        ar_nav_pop();
+    }
+}
+
+static void finishing_create(lv_obj_t *root, void *arg)
+{
+    (void)arg;
+    done_ms = 0;
+    arc = ar_ui_edge_arc(root, 0, AR_HEALTH_STABLE_MS, AR_COLOR_YELLOW);
+    ar_ui_title(root, "Atualização");
+    icon = ar_ui_label(root, AR_ICON_DOWNLOAD, &ar_icons_36, AR_COLOR_YELLOW);
+    lv_obj_align(icon, LV_ALIGN_CENTER, 0, -60);
+    state_label = ar_ui_label(root, "", &ar_font_32, AR_COLOR_TEXT);
+    lv_obj_align(state_label, LV_ALIGN_CENTER, 0, -8);
+    detail = ar_ui_label(root, "Terminando...\nNão desligue.", &ar_font_22, AR_COLOR_TEXT);
+    lv_obj_align(detail, LV_ALIGN_TOP_MID, 0, 208);
+    finishing_refresh(NULL);
+    timer = lv_timer_create(finishing_refresh, REFRESH_MS, NULL);
+}
+
+static void finishing_show(void *arg)
+{
+    (void)arg;
+    ar_nav_block_gestures(true);
+}
+
+static void finishing_hide(void *arg)
+{
+    (void)arg;
+    ar_nav_block_gestures(false);
+}
+
+const ar_screen_t shell_finishing_screen = {
+    .name = "finishing",
+    .create = finishing_create,
+    .destroy = update_destroy,
+    .show = finishing_show,
+    .hide = finishing_hide,
 };

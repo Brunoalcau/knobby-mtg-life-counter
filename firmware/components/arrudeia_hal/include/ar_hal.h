@@ -48,6 +48,11 @@ ar_part_state_t ar_hal_part(ar_part_t part);
 /* Monotonic clock. */
 uint32_t ar_hal_millis(void);
 
+/* Seconds since 1970, UTC, or 0 while unknown. A board may learn it by itself
+ * from the network. */
+int64_t ar_hal_time(void);
+void ar_hal_set_time(int64_t utc);
+
 /* Every value of 32 bits is equally likely. */
 uint32_t ar_hal_random(void);
 
