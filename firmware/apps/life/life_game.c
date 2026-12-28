@@ -17,6 +17,30 @@ static bool all_within(const uint8_t *values, size_t count, int maximum)
     return true;
 }
 
+bool life_rules_valid(const life_rules_t *rules)
+{
+    return rules->commander_lethal <= LIFE_COUNT_MAX && rules->poison_lethal <= LIFE_COUNT_MAX &&
+           (rules->options & ~(LIFE_RULE_NOBODY_OUT | LIFE_RULE_SEPARATE)) == 0 &&
+           rules->best_of <= LIFE_BEST_OF_MAX && rules->best_of % 2 == 1;
+}
+
+bool life_state_read(life_state_t *state, const void *saved, size_t size)
+{
+    life_state_t read;
+
+    memset(&read, 0, sizeof(read));
+    if (size == sizeof(read)) {
+        memcpy(&read, saved, size);
+    } else if (size == LIFE_SIZE_V2 && ((const uint8_t *)saved)[0] == 2) {
+        memcpy(&read, saved, size);
+        read.version = LIFE_VERSION;
+        read.rules = LIFE_USUAL_RULES;
+    }
+    if (!life_state_valid(&read)) return false;
+    *state = read;
+    return true;
+}
+
 bool life_state_valid(const life_state_t *state)
 {
     if (state->version != LIFE_VERSION || state->players < 1 || state->players > LIFE_PLAYERS_MAX) return false;
@@ -24,12 +48,14 @@ bool life_state_valid(const life_state_t *state)
     if (state->turn_player >= state->players || state->first_player >= state->players) return false;
     if (state->monarch > state->players || state->initiative > state->players) return false;
     if (state->day > LIFE_NIGHT || state->pairs > 1 || state->reversed > 1) return false;
+    if (!life_rules_valid(&state->rules)) return false;
     for (int i = 0; i < LIFE_PLAYERS_MAX; i++) {
         if (state->life[i] < LIFE_MIN || state->life[i] > LIFE_MAX) return false;
     }
     return all_within(&state->counters[0][0], sizeof(state->counters), LIFE_COUNT_MAX) &&
            all_within(&state->commander[0][0], sizeof(state->commander), LIFE_COUNT_MAX) &&
-           all_within(state->mana, sizeof(state->mana), LIFE_COUNT_MAX);
+           all_within(state->mana, sizeof(state->mana), LIFE_COUNT_MAX) &&
+           all_within(state->wins, sizeof(state->wins), LIFE_BEST_OF_MAX);
 }
 
 /* ---------- undo ---------- */
@@ -75,6 +101,7 @@ void life_new_game(life_game_t *game, int players, int start, int first_player)
     life_state_t *now = &game->now;
     uint8_t pairs = now->pairs;
     uint8_t reversed = now->reversed;
+    life_rules_t rules = now->players > 0 ? now->rules : LIFE_USUAL_RULES;
 
     life_begin_move(game);
     memset(now, 0, sizeof(*now));
@@ -83,9 +110,35 @@ void life_new_game(life_game_t *game, int players, int start, int first_player)
     now->start = (uint8_t)limit(start, 1, LIFE_START_MAX);
     now->pairs = pairs;
     now->reversed = reversed;
+    now->rules = rules;
     now->first_player = now->turn_player = (uint8_t)limit(first_player, 0, now->players - 1);
     now->turn = 1;
     for (int i = 0; i < LIFE_PLAYERS_MAX; i++) now->life[i] = now->start;
+}
+
+void life_use_rules(life_game_t *game, const life_rules_t *rules)
+{
+    if (game->now.players > 0) game->now.rules = *rules;
+    for (int i = 0; i < game->past_count; i++) game->past[i].rules = *rules;
+}
+
+int life_wins_needed(const life_rules_t *rules)
+{
+    return rules->best_of / 2 + 1;
+}
+
+void life_next_game(life_game_t *game, int winner, int first_player)
+{
+    life_state_t *now = &game->now;
+    uint8_t wins[LIFE_PLAYERS_MAX];
+    int games = limit(now->games + 1, 0, UINT8_MAX);
+
+    memcpy(wins, now->wins, sizeof(wins));
+    bool ends = winner > 0 && ++wins[winner - 1] >= life_wins_needed(&now->rules);
+    life_new_game(game, now->players, now->start, first_player);
+    if (ends) return;
+    memcpy(now->wins, wins, sizeof(wins));
+    now->games = (uint8_t)games;
 }
 
 /* ---------- values ---------- */
@@ -141,7 +194,8 @@ void life_add(life_game_t *game, int player, life_what_t what, int amount)
         add_life(now, player, amount);
     } else if (what < LIFE_POISON) {
         /* What was not counted must not change the life. */
-        add_life(now, player, -add_count(&now->commander[player][what - LIFE_COMMANDER], amount));
+        int counted = add_count(&now->commander[player][what - LIFE_COMMANDER], amount);
+        if ((now->rules.options & LIFE_RULE_SEPARATE) == 0) add_life(now, player, -counted);
     } else if (what < LIFE_MONARCH) {
         uint8_t *count = &now->counters[player][what - LIFE_POISON];
         bool tax = what == LIFE_TAX || what == LIFE_PARTNER_TAX;
@@ -162,13 +216,14 @@ void life_add(life_game_t *game, int player, life_what_t what, int amount)
 
 static void attack(life_state_t *now, int from, unsigned targets, int amount, unsigned kind)
 {
+    bool apart = (kind & LIFE_ATTACK_COMMANDER) && (now->rules.options & LIFE_RULE_SEPARATE);
     int hits = 0;
 
     for (int player = 0; player < now->players; player++) {
         if (player == from || (targets >> player & 1) == 0) continue;
         hits++;
         if (kind & LIFE_ATTACK_POISON) add_count(&now->counters[player][0], amount);
-        else add_life(now, player, -amount);
+        else if (!apart) add_life(now, player, -amount);
         if (kind & LIFE_ATTACK_COMMANDER) add_count(&now->commander[player][from], amount);
         if (amount < 0 || (kind & LIFE_ATTACK_DRAIN)) continue;
         if (now->monarch == player + 1) now->monarch = (uint8_t)(from + 1);
@@ -223,9 +278,11 @@ int life_worst_commander(const life_state_t *state, int player)
 life_outcome_t life_outcome(const life_state_t *state, int player)
 {
     if (state->gave_up >> player & 1) return LIFE_OUT_GAVE_UP;
+    const life_rules_t *rules = &state->rules;
+    if (rules->options & LIFE_RULE_NOBODY_OUT) return LIFE_ALIVE;
     if (state->life[player] <= 0) return LIFE_OUT_LIFE;
-    if (life_worst_commander(state, player) >= LIFE_COMMANDER_LETHAL) return LIFE_OUT_COMMANDER;
-    if (life_get(state, player, LIFE_POISON) >= LIFE_POISON_LETHAL) return LIFE_OUT_POISON;
+    if (rules->commander_lethal > 0 && life_worst_commander(state, player) >= rules->commander_lethal) return LIFE_OUT_COMMANDER;
+    if (rules->poison_lethal > 0 && life_get(state, player, LIFE_POISON) >= rules->poison_lethal) return LIFE_OUT_POISON;
     return LIFE_ALIVE;
 }
 

@@ -6,10 +6,12 @@
  *   tap on a player          lights the player; the knob changes the life
  *   hold the number          opens the player; a tap never does, since one that
  *                            misses the + would leave the table
- *   tap on the icons         opens the counters this player has
+ *   tap on the icons         opens the counters this player has; hold one to correct only it
+ *   tap on a player          right after the draw: that one begins instead
  *   tap on what changed      takes that move back
+ *   drag the crown or gate   gives it to the player where it is dropped
  *   drag to another player   attack; dragging to the centre attacks everyone
- *   tap on the centre        passes the turn; hold it for the menu, turned to whose turn it is
+ *   tap on the centre        passes the turn, or goes on when the clock is paused; hold it for the menu, turned to whose turn it is
  *   arrow at the edge        menu, turned to that player
  *   pull the centre          the same */
 
@@ -35,6 +37,9 @@
 #define TAP_NUMBER 30    /* half of the area that belongs to the number */
 #define TAP_AROUND 8     /* a finger this near to the marks still hits them */
 #define DRAG_MIN 24
+#define DRAG_WIDTH 8
+#define HELD_GAP 15      /* from the name to the crown and to the gate */
+#define HELD_REACH 22
 #define HOLD_AMOUNT 10
 #define HOLD_AGAIN_MS 600 /* slow enough to stop at the right number */
 
@@ -104,6 +109,34 @@ static spot_t arrow_spot(life_places_t places, int player)
 
     if (places.players != 4 || !places.pairs) return along(slice_center(places, player), ARROW_RADIUS);
     return (spot_t){number.x < 0 ? -ARROW_RADIUS : ARROW_RADIUS, number.y < 0 ? -ARROW_PAIR_Y : ARROW_PAIR_Y};
+}
+
+/* The two that only one player can hold: one on each side of the name. */
+static const struct { life_what_t what; const char *icon; uint32_t color; } held[2] = {
+    {LIFE_MONARCH, AR_ICON_CROWN, AR_COLOR_YELLOW},
+    {LIFE_INITIATIVE, AR_ICON_GATE, 0x4FC3F7},
+};
+
+static spot_t held_spot(const life_app_t *app, int player, int which)
+{
+    const life_places_t places = life_places(app);
+    lv_point_t name;
+
+    lv_text_get_size(&name, life_seat_short(app, player), &ar_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int away = name.x / 2 + HELD_GAP;
+    return beside(life_spot(places, player), life_facing(places, player),
+                  note_inwards(places, player) + (which == 0 ? -away : away), NAME_Y);
+}
+
+/* What this player has under the finger, or LIFE_TOTAL. */
+static life_what_t held_at(const life_app_t *app, int player, spot_t point)
+{
+    for (int i = 0; i < 2; i++) {
+        spot_t spot = held_spot(app, player, i);
+        int dx = point.x - spot.x, dy = point.y - spot.y;
+        if (life_get(&app->game.now, player, held[i].what) && dx * dx + dy * dy < HELD_REACH * HELD_REACH) return held[i].what;
+    }
+    return LIFE_TOTAL;
 }
 
 static int player_at(life_places_t places, spot_t point)
@@ -213,6 +246,7 @@ void life_table_refresh(life_app_t *app)
     const life_state_t *now = &app->game.now;
     int lit = app->player;
 
+    if (app->begins_left_ms > 0 && lit == LIFE_NOBODY) lit = now->first_player;
     if (app->spin_left > 0) lit = (now->first_player + now->players * app->spin_left - app->spin_left) % now->players;
     for (int i = 0; i < now->players; i++) {
         bool out = life_outcome(now, i) != LIFE_ALIVE;
@@ -235,13 +269,19 @@ void life_table_refresh(life_app_t *app)
         lv_snprintf(text, sizeof(text), AR_ICON_UNDO " %+d", change);
         if (change != 0) show_undo(app->seat_note[i], text);
         else if (app->begins_left_ms > 0 && i == now->first_player) life_show_words(app->seat_note[i], "Começa", &ar_font_16);
+        else if (app->begins_left_ms > 0) life_show_words(app->seat_note[i], "Eu começo", &ar_font_16);
         else if (app->passed_left_ms > 0 && i == now->turn_player) life_show_words(app->seat_note[i], "Sua vez", &ar_font_16);
         else if (out) life_show_words(app->seat_note[i], "Derrotado", &ar_font_16);
         else if (life_winner(now) == i) life_show_words(app->seat_note[i], "Venceu", &ar_font_16);
         else life_show_marks(app, app->seat_note[i], i, 2);
+        for (int which = 0; which < 2; which++) {
+            bool has = life_get(now, i, held[which].what) && app->carried != held[which].what;
+            lv_obj_set_hidden(app->seat_held[i][which], !has);
+        }
     }
     char turn[12];
-    lv_snprintf(turn, sizeof(turn), "%d " AR_ICON_NEXT, now->turn);
+    if (app->paused) lv_snprintf(turn, sizeof(turn), AR_ICON_PLAY);
+    else lv_snprintf(turn, sizeof(turn), "%d " AR_ICON_NEXT, now->turn);
     life_set_text(app->hub_turn, turn);
     life_table_refresh_clock(app);
     lv_obj_set_style_border_color(app->hub, life_text_color(app, now->turn_player), 0);
@@ -251,7 +291,7 @@ void life_table_refresh_clock(life_app_t *app)
 {
     char text[12];
 
-    life_clock_text(app->times.total, text, sizeof(text));
+    lv_obj_set_style_text_color(app->hub_clock, lv_color_hex(life_clock_show(app, text, sizeof(text))), 0);
     life_set_text(app->hub_clock, text);
 }
 
@@ -283,15 +323,30 @@ static place_t place_at(const life_app_t *app, int player, spot_t point)
     /* What is beside the marks belongs to - and +. */
     int reach = LV_MAX(lv_obj_get_width(app->seat_note[player]) / 2 + TAP_AROUND, TAP_NUMBER);
     bool on_note = down > NOTE_TOP && LV_ABS(side - note_inwards(places, player)) < reach;
-    bool on_marks = on_note && life_marks(&app->game.now, player, &mark, 1) > 0;
+    bool on_marks = on_note && life_shown_marks(app, player, &mark, 1) > 0;
 
     if (on_note && life_move_change(app, player) != 0) return ON_CHANGE;
+    if (on_note && !at_edge && app->begins_left_ms > 0) return ON_PLAYER;
     if (on_marks && !at_edge) return ON_MARKS;
     if (dx * dx + dy * dy < ARROW_REACH * ARROW_REACH) return ON_ARROW;
     if (on_marks) return ON_MARKS;
+    if (held_at(app, player, point) != LIFE_TOTAL) return ON_PLAYER;
     if (side < -TAP_NUMBER) return ON_MINUS;
     if (side > TAP_NUMBER) return ON_PLUS;
     return ON_PLAYER;
+}
+
+/* Which of the two marks on the table is under the finger. */
+static life_what_t mark_at(const life_app_t *app, int player, spot_t point)
+{
+    const life_places_t places = life_places(app);
+    spot_t number = life_spot(places, player);
+    spot_t right = along(life_facing(places, player), 100);
+    int side = ((point.x - number.x) * right.x + (point.y - number.y) * right.y) / 100 - note_inwards(places, player);
+    life_what_t marks[2];
+    int count = life_shown_marks(app, player, marks, 2);
+
+    return marks[count > 1 && side > 0 ? 1 : 0];
 }
 
 static void on_tap(ar_app_context_t *context, spot_t point)
@@ -300,6 +355,16 @@ static void on_tap(ar_app_context_t *context, spot_t point)
     int player = player_at(life_places(app), point);
     place_t place = place_at(app, player, point);
 
+    if (app->begins_left_ms > 0 && place == ON_PLAYER) {
+        life_state_t *now = &app->game.now;
+        app->player = player;
+        now->first_player = now->turn_player = (uint8_t)player;
+        app->begins_left_ms = LIFE_BEGINS_MS;
+        life_clock_restart(app);
+        life_save(context);
+        life_table_refresh(app);
+        return;
+    }
     if (place == ON_CHANGE) {
         life_undo_move(context);
         life_table_refresh(app);
@@ -331,7 +396,25 @@ static void on_hold(ar_app_context_t *context, spot_t point)
         return;
     }
     lv_indev_wait_release(lv_indev_active());
+    if (place == ON_MARKS) {
+        app->adjusted = mark_at(app, app->player, point);
+        life_open_page(context, PAGE_ADJUST);
+        return;
+    }
     life_open_page(context, PAGE_PLAYER);
+}
+
+static void show_drag(life_app_t *app, spot_t from, spot_t to)
+{
+    int left = LV_MIN(from.x, to.x), top = LV_MIN(from.y, to.y);
+
+    /* As small as the line, so that little is drawn again. */
+    app->drag_ends[0] = (lv_point_precise_t){from.x - left + DRAG_WIDTH, from.y - top + DRAG_WIDTH};
+    app->drag_ends[1] = (lv_point_precise_t){to.x - left + DRAG_WIDTH, to.y - top + DRAG_WIDTH};
+    lv_obj_set_pos(app->drag_line, CENTER + left - DRAG_WIDTH, CENTER + top - DRAG_WIDTH);
+    lv_obj_set_size(app->drag_line, LV_ABS(to.x - from.x) + 2 * DRAG_WIDTH, LV_ABS(to.y - from.y) + 2 * DRAG_WIDTH);
+    lv_line_set_points(app->drag_line, app->drag_ends, 2);
+    lv_obj_set_hidden(app->drag_line, false);
 }
 
 static void follow_drag(life_app_t *app, spot_t point)
@@ -342,11 +425,27 @@ static void follow_drag(life_app_t *app, spot_t point)
     int dy = point.y - start.y;
 
     if (!app->dragging && dx * dx + dy * dy < DRAG_MIN * DRAG_MIN) return;
+    if (!app->dragging) {
+        app->player = player_at(places, start);
+        app->carried = held_at(app, app->player, start);
+        for (int i = 0; i < 2; i++) {
+            if (held[i].what != app->carried) continue;
+            lv_label_set_text(app->carried_icon, held[i].icon);
+            lv_obj_set_style_text_color(app->carried_icon, lv_color_hex(held[i].color), 0);
+            lv_obj_set_hidden(app->carried_icon, false);
+        }
+    }
     app->dragging = true;
-    app->player = player_at(places, start);
     app->drag_to = player_at(places, point);
+    if (app->carried != LIFE_TOTAL) {
+        lv_obj_align(app->carried_icon, LV_ALIGN_CENTER, point.x, point.y);
+        if (app->drag_to == app->player) app->drag_to = LIFE_NOBODY;
+        life_table_refresh(app);
+        return;
+    }
     if (point.x * point.x + point.y * point.y < HUB_DROP * HUB_DROP) app->drag_to = LIFE_PLAYERS_MAX;
     else if (app->drag_to == app->player) app->drag_to = LIFE_NOBODY;
+    show_drag(app, start, point);
     life_table_refresh(app);
 }
 
@@ -362,8 +461,27 @@ static void start_attack(ar_app_context_t *context)
         if (i != app->player && (everyone || i == app->drag_to)) app->attack_targets |= 1u << i;
     }
     app->drag_to = LIFE_NOBODY;
+    lv_obj_set_hidden(app->drag_line, true);
     if (app->attack_targets != 0) life_open_page(context, PAGE_ATTACK);
     else life_table_refresh(app);
+}
+
+static void drop_carried(ar_app_context_t *context)
+{
+    life_app_t *app = ar_app_data(context);
+    life_what_t what = app->carried;
+    int to = app->drag_to;
+
+    app->carried = LIFE_TOTAL;
+    app->drag_to = LIFE_NOBODY;
+    lv_obj_set_hidden(app->carried_icon, true);
+    lv_obj_set_hidden(app->drag_line, true);
+    if (to != LIFE_NOBODY && what != LIFE_TOTAL) {
+        app->player = to;
+        life_change(context, to, what, 1);
+        ar_app_sound(1200, 40);
+    }
+    life_table_refresh(app);
 }
 
 static void on_touch(lv_event_t *event)
@@ -374,6 +492,9 @@ static void on_touch(lv_event_t *event)
 
     switch (lv_event_get_code(event)) {
     case LV_EVENT_PRESSED:
+        /* This touch only ends the draw of who begins. */
+        app->hub_done = app->spin_left > 0;
+        if (app->hub_done) app->begins_left_ms = LIFE_BEGINS_MS;
         app->spin_left = 0;
         app->pressed_at = (lv_point_t){point.x, point.y};
         app->dragging = false;
@@ -393,14 +514,16 @@ static void on_touch(lv_event_t *event)
         life_turn_value(context, LIFE_TOTAL, app->hold_amount);
         break;
     case LV_EVENT_RELEASED:
-        if (app->dragging && app->drag_to != LIFE_NOBODY) start_attack(context);
+        if (app->dragging && app->carried != LIFE_TOTAL) drop_carried(context);
+        else if (app->dragging) start_attack(context);
         break;
     case LV_EVENT_PRESS_LOST:
         app->drag_to = LIFE_NOBODY;
-        life_table_refresh(app);
+        drop_carried(context);
         break;
     case LV_EVENT_SHORT_CLICKED:
-        if (!app->dragging) on_tap(context, point);
+        if (app->hub_done) life_table_refresh(app);
+        else if (!app->dragging) on_tap(context, point);
         break;
     default: break;
     }
@@ -410,7 +533,8 @@ static void pass_from_hub(ar_app_context_t *context)
 {
     life_app_t *app = ar_app_data(context);
 
-    life_apply_pass(context);
+    if (app->paused) app->paused = false;
+    else life_apply_pass(context);
     app->passed_left_ms = LIFE_MOVE_MS;
     life_table_refresh(app);
 }
@@ -428,6 +552,7 @@ static void on_hub(lv_event_t *event)
     case LV_EVENT_PRESSED:
         /* This touch only ends the draw of who begins. */
         app->hub_done = app->spin_left > 0;
+        if (app->hub_done) app->begins_left_ms = LIFE_BEGINS_MS;
         app->spin_left = 0;
         break;
     case LV_EVENT_PRESSING:
@@ -483,6 +608,7 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
 
     app->drag_to = LIFE_NOBODY;
     app->dragging = false;
+    app->carried = LIFE_TOTAL;
     app->table = ar_ui_box(box, LIFE_DISPLAY_SIZE, LIFE_DISPLAY_SIZE);
     lv_obj_set_clickable(app->table, true);
     lv_obj_add_event_cb(app->table, on_draw, LV_EVENT_DRAW_MAIN, context);
@@ -497,6 +623,10 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
         app->seat_life[i] = add_label(app->table, "", &ar_font_44, beside(number, face, 0, NUMBER_Y), face);
         app->seat_note[i] = add_label(app->table, "", &ar_font_16, beside(number, face, inwards, NOTE_Y), face);
         add_label(app->table, life_seat_short(app, i), &ar_font_16, beside(number, face, inwards, NAME_Y), face);
+        for (int which = 0; which < 2; which++) {
+            app->seat_held[i][which] = add_label(app->table, held[which].icon, &ar_icons_16, held_spot(app, i, which), face);
+            lv_obj_set_style_text_color(app->seat_held[i][which], lv_color_hex(held[which].color), 0);
+        }
         add_label(app->table, "-", &ar_font_22, beside(number, face, -step, NUMBER_Y), face);
         add_label(app->table, "+", &ar_font_22, beside(number, face, step, NUMBER_Y), face);
     }
@@ -509,6 +639,20 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
     lv_obj_align(app->hub_turn, LV_ALIGN_CENTER, 0, -11);
     app->hub_clock = ar_ui_label(app->hub, "", &ar_font_16, AR_COLOR_MUTED);
     lv_obj_align(app->hub_clock, LV_ALIGN_CENTER, 0, 10);
+    app->drag_line = lv_line_create(app->table);
+    lv_obj_set_style_line_color(app->drag_line, lv_color_white(), 0);
+    lv_obj_set_style_line_opa(app->drag_line, LV_OPA_80, 0);
+    lv_obj_set_style_line_width(app->drag_line, DRAG_WIDTH, 0);
+    lv_obj_set_style_line_rounded(app->drag_line, true, 0);
+    lv_obj_set_clickable(app->drag_line, false);
+    lv_obj_set_hidden(app->drag_line, true);
+    /* Over everything, larger than the finger that carries it. */
+    app->carried_icon = ar_ui_label(app->table, AR_ICON_CROWN, &ar_icons_36, AR_COLOR_YELLOW);
+    lv_obj_set_style_bg_color(app->carried_icon, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(app->carried_icon, LV_OPA_80, 0);
+    lv_obj_set_style_radius(app->carried_icon, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_all(app->carried_icon, 14, 0);
+    lv_obj_set_hidden(app->carried_icon, true);
 }
 
 /* ---------- how people sit ---------- */

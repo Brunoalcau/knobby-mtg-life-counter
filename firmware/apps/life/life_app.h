@@ -8,6 +8,7 @@
 
 #define LIFE_DISPLAY_SIZE 360
 #define LIFE_MOVE_MS 2500  /* a pause this long ends a move */
+#define LIFE_BEGINS_MS 5000  /* to choose someone else to begin */
 #define LIFE_NOBODY -1
 
 /* One person, everyone around this device, or one device for each. */
@@ -16,7 +17,7 @@ enum { LIFE_SOLO, LIFE_SHARED, LIFE_EACH };
 typedef enum {
     PAGE_TABLE, PAGE_PLAYER, PAGE_COUNTERS, PAGE_MARKS, PAGE_SEAT, PAGE_TEXT, PAGE_DECKS, PAGE_DECK, PAGE_ATTACK,
     PAGE_MANA, PAGE_MENU, PAGE_HISTORY, PAGE_STATS, PAGE_MODE, PAGE_NEW, PAGE_SEATING, PAGE_LEAVE, PAGE_DICE,
-    PAGE_OVER, PAGE_PAST, PAGE_EXACT,
+    PAGE_OVER, PAGE_PAST, PAGE_EXACT, PAGE_RULES, PAGE_ADJUST,
     PAGE_ROOM, PAGE_ROOM_CODE, PAGE_MINE,  /* one device for each player */
 } life_page_t;
 
@@ -50,6 +51,18 @@ typedef struct {
     uint32_t total;
     uint32_t turn[LIFE_PLAYERS_MAX];  /* in the turns of each player */
 } life_times_t;
+
+/* What stays agreed from one game to the next. */
+enum { LIFE_CLOCK_FREE, LIFE_CLOCK_TURN, LIFE_CLOCK_CHESS };  /* no limit, one per turn, one per player */
+typedef struct {
+    uint8_t version;
+    uint8_t clock;
+    uint16_t turn_limit;   /* seconds */
+    uint16_t total_limit;  /* seconds */
+    uint8_t in_order;      /* who begins the next game: 1 for the loser, or the next player */
+    uint8_t plain_attack;  /* 1: an attack does not begin as damage of a commander */
+    life_rules_t rules;
+} life_setup_t;
 
 /* A game with one device for each player. */
 #define LIFE_ROOM_MS 50
@@ -108,6 +121,11 @@ typedef struct {
     int seats_turned;    /* how many places everyone moved, clockwise */
     life_times_t times;
     int second_ms;
+    life_setup_t setup;
+    bool paused;           /* no clock runs */
+    uint32_t clock_turn;   /* the turn that turn_seconds belongs to */
+    uint32_t turn_seconds;
+    life_page_t rules_back;
 
     life_page_t page;
     lv_obj_t *page_box;
@@ -170,6 +188,12 @@ typedef struct {
     lv_point_t pressed_at;
     int drag_to;         /* player under the finger, LIFE_PLAYERS_MAX for all, or LIFE_NOBODY */
     bool dragging;
+    life_what_t adjusted;  /* the only counter of its page */
+    lv_obj_t *drag_line;   /* from who attacks to the finger */
+    lv_point_precise_t drag_ends[2];
+    life_what_t carried;  /* the monarchy or the initiative on its way to someone, or LIFE_TOTAL for none */
+    lv_obj_t *carried_icon;
+    lv_obj_t *seat_held[LIFE_PLAYERS_MAX][2];  /* both of them, beside the name of who has them */
     int hold_amount;     /* what this press adds while it lasts, or 0 */
     uint32_t hold_at;
 
@@ -219,6 +243,9 @@ void life_set_text(lv_obj_t *label, const char *text);
 void life_set_number(lv_obj_t *label, int number);
 /* The marks of a player as icons and numbers, or words in the usual font. */
 void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int most);
+/* What life_show_marks shows. The table has its own place for what only one
+ * player can hold. */
+int life_shown_marks(const life_app_t *app, int player, life_what_t *marks, int most);
 void life_show_words(lv_obj_t *label, const char *text, const lv_font_t *font);
 /* How much life the move in progress took from or gave to this player. */
 int life_move_change(const life_app_t *app, int player);
@@ -230,6 +257,18 @@ void life_over_build(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_
 void life_over_refresh(life_app_t *app);
 void life_over_knob(life_app_t *app, int detents);
 void life_past_build(ar_app_context_t *context, lv_obj_t *box);
+
+/* The clock, the match and the house rules. */
+void life_setup_load(ar_app_context_t *context);
+void life_setup_use(ar_app_context_t *context);  /* saves it, and the game follows it */
+bool life_clock_limited(const life_app_t *app);
+void life_clock_restart(life_app_t *app);
+void life_clock_second(life_app_t *app);
+/* The time of the game, or what is left. Returns the colour. */
+uint32_t life_clock_show(const life_app_t *app, char *text, size_t size);
+void life_rules_build(ar_app_context_t *context, lv_obj_t *box);
+void life_rules_refresh(life_app_t *app);
+void life_rules_knob(ar_app_context_t *context, int detents);
 
 /* A life typed in, as one move. */
 #define LIFE_NOT_TYPED -1
@@ -243,6 +282,10 @@ int life_index_of(lv_event_t *event);  /* the number a button carries */
 /* Two buttons side by side at the bottom. Returns the label of the first. */
 lv_obj_t *life_add_bottom(ar_app_context_t *context, lv_obj_t *box, const char *left, lv_event_cb_t on_left,
                           const char *right, lv_event_cb_t on_right);
+/* A round "-" or "+". The button carries step; on_step gets every event. */
+lv_obj_t *life_add_step(ar_app_context_t *context, lv_obj_t *box, int step, int x, int y, lv_event_cb_t on_step);
+/* How much this event of that button changes: one with a tap, more while held, or 0. */
+int life_step_of(life_app_t *app, lv_event_t *event, int held);
 /* Keys 0 to 9, and 10 to erase. */
 void life_add_digits(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_key);
 void life_add_done(ar_app_context_t *context, lv_obj_t *box, const char *text, lv_event_cb_t on_clicked);

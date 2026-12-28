@@ -16,7 +16,7 @@
 #define HOLD_AMOUNT 10
 #define HOLD_AGAIN_MS 600
 
-#define PROTOCOL 1
+#define PROTOCOL 2  /* changes with what is saved of a game */
 enum { SAY_HELLO = 'H', SAY_ADD = 'A', SAY_ATTACK = 'K', SAY_PASS = 'P', SAY_DAY = 'D',  /* to the host */
        SAY_GAME = 'G', SAY_NO = 'N', SAY_END = 'E' };                                    /* to a guest */
 
@@ -71,6 +71,7 @@ static void keep_table(ar_app_context_t *context)
     app->move_left_ms = 0;
     app->begins_left_ms = 0;
     app->spin_left = 0;
+    app->paused = false;
 }
 
 static void restore_table(life_app_t *app)
@@ -394,6 +395,7 @@ static void begin(ar_app_context_t *context)
     memset(&app->game, 0, sizeof(app->game));
     memset(&app->times, 0, sizeof(app->times));
     life_new_game(&app->game, players, room->start, ar_app_random(players));
+    life_use_rules(&app->game, &app->setup.rules);
     room->playing = true;
     room->choosing = false;
     room->number++;
@@ -824,7 +826,12 @@ static void on_other(lv_event_t *event)
 static void on_pass(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
-    const life_app_t *app = ar_app_data(context);
+    life_app_t *app = ar_app_data(context);
+    if (app->paused) {
+        app->paused = false;
+        life_refresh(app);
+        return;
+    }
     if (app->game.now.turn_player == own_seat(app)) life_pass(context);
 }
 
@@ -833,33 +840,39 @@ static void on_exact(lv_event_t *event) { life_open_page(lv_event_get_user_data(
 static void on_step(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
-    life_app_t *app = ar_app_data(context);
+    int amount = life_step_of(ar_app_data(context), event, HOLD_AMOUNT);
+
+    if (amount != 0) life_turn_value(context, LIFE_TOTAL, amount);
+}
+
+int life_step_of(life_app_t *app, lv_event_t *event, int held)
+{
     int step = life_index_of(event);
 
     switch (lv_event_get_code(event)) {
-    case LV_EVENT_SHORT_CLICKED: life_turn_value(context, LIFE_TOTAL, step); break;
+    case LV_EVENT_SHORT_CLICKED: return step;
     case LV_EVENT_LONG_PRESSED_REPEAT:
-        if (lv_tick_elaps(app->hold_at) < HOLD_AGAIN_MS) break;
+        if (lv_tick_elaps(app->hold_at) < HOLD_AGAIN_MS) return 0;
         /* fall through */
     case LV_EVENT_LONG_PRESSED:
         app->hold_at = lv_tick_get();
-        life_turn_value(context, LIFE_TOTAL, step * HOLD_AMOUNT);
-        break;
-    default: break;
+        return step * held;
+    default: return 0;
     }
 }
 
-static void add_step(ar_app_context_t *context, lv_obj_t *box, const char *text, int step)
+lv_obj_t *life_add_step(ar_app_context_t *context, lv_obj_t *box, int step, int x, int y, lv_event_cb_t on_step)
 {
-    lv_obj_t *area = ar_ui_box(box, 64, 90);
+    lv_obj_t *area = ar_ui_box(box, 64, 64);
 
     lv_obj_set_clickable(area, true);
     lv_obj_set_user_data(area, (void *)(intptr_t)step);
     lv_obj_add_event_cb(area, on_step, LV_EVENT_ALL, context);
-    lv_obj_align(area, LV_ALIGN_CENTER, step * 82, MINE_LIFE_Y);
+    lv_obj_align(area, LV_ALIGN_CENTER, x, y);
     lv_obj_t *circle = ar_ui_circle(area, 38, AR_COLOR_SURFACE);
     lv_obj_center(circle);
-    lv_obj_center(ar_ui_label(circle, text, &ar_font_32, AR_COLOR_TEXT));
+    lv_obj_center(ar_ui_label(circle, step < 0 ? "-" : "+", &ar_font_32, AR_COLOR_TEXT));
+    return area;
 }
 
 /* How much of the first life is left, in steps, and the edge in the colour of
@@ -896,7 +909,7 @@ void life_mine_refresh_clock(life_app_t *app)
     char clock[12];
     char text[32];
 
-    life_clock_text(app->times.total, clock, sizeof(clock));
+    lv_obj_set_style_text_color(app->title, lv_color_hex(life_clock_show(app, clock, sizeof(clock))), 0);
     /* In a room each device counts from when it came. */
     if (life_in_room(app)) lv_snprintf(text, sizeof(text), "Vez %d", app->game.now.turn);
     else lv_snprintf(text, sizeof(text), "Vez %d • %s", app->game.now.turn, clock);
@@ -952,6 +965,8 @@ void life_mine_refresh(life_app_t *app)
         lv_obj_set_style_border_width(chip, now->turn_player == i ? 3 : 0, 0);
         lv_obj_set_style_opa(chip, !life_in_room(app) || is_there(app, i) ? LV_OPA_COVER : LV_OPA_50, 0);
     }
+    life_set_text(lv_obj_get_child(room->pass, 0), app->paused ? "Seguir" : "Passar");
+    life_set_text(lv_obj_get_child(room->pass, 1), app->paused ? AR_ICON_PLAY : AR_ICON_NEXT);
     lv_obj_set_style_bg_color(room->pass, lv_color_hex(own_turn ? LIFE_TURN : AR_COLOR_SURFACE), 0);
     for (int i = 0; i < 2; i++) {
         lv_obj_set_style_text_color(lv_obj_get_child(room->pass, i), lv_color_hex(own_turn ? AR_COLOR_TEXT : AR_COLOR_DISABLED), 0);
@@ -1008,8 +1023,8 @@ void life_mine_build(ar_app_context_t *context, lv_obj_t *box)
         lv_obj_set_clickable(app->life, true);
         lv_obj_add_event_cb(app->life, on_exact, LV_EVENT_CLICKED, context);
     }
-    add_step(context, box, "-", -1);
-    add_step(context, box, "+", 1);
+    lv_obj_set_height(life_add_step(context, box, -1, -82, MINE_LIFE_Y, on_step), 90);
+    lv_obj_set_height(life_add_step(context, box, 1, 82, MINE_LIFE_Y, on_step), 90);
     app->note = ar_ui_label(box, "", &ar_font_16, AR_COLOR_TEXT);
     lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 50);
     lv_obj_set_clickable(app->note, true);

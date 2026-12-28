@@ -105,7 +105,45 @@ void life_over_refresh(life_app_t *app)
     lv_color_t color = winner >= 0 ? life_text_color(app, winner) : lv_color_hex(AR_COLOR_TEXT);
     lv_obj_set_style_text_color(app->life, color, 0);
     lv_obj_set_style_arc_color(app->arc, color, LV_PART_INDICATOR);
-    life_set_text(app->note, winner >= 0 ? "venceu a partida" : "ninguém venceu");
+    const life_state_t *now = &app->game.now;
+    bool match = now->rules.best_of > 1;
+    int needed = life_wins_needed(&now->rules);
+    bool ends = match && winner >= 0 && now->wins[winner] + 1 >= needed;
+
+    life_set_text(app->note, winner < 0 ? "ninguém venceu" : ends ? "venceu a série" : "venceu a partida");
+    life_set_text(app->undo, ends ? AR_ICON_CROWN : AR_ICON_TROPHY);
+    if (!match) return;
+    life_set_text(app->row_value[0], ends ? "De novo" : "Próxima");
+    /* One dot per win that ends the match; this one counts already. */
+    for (int player = 0; player < now->players; player++) {
+        for (int i = 0; i < needed; i++) {
+            lv_obj_t *dot = lv_obj_get_child(app->list, player * needed + i);
+            bool won = i < now->wins[player] + (player == winner);
+            lv_obj_set_style_bg_opa(dot, won ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        }
+    }
+}
+
+#define DOT_STEP 17
+#define DOT_BETWEEN 12  /* more, between players */
+
+static void add_dots(life_app_t *app, lv_obj_t *box)
+{
+    const life_state_t *now = &app->game.now;
+    int needed = life_wins_needed(&now->rules);
+    int one = needed * DOT_STEP + DOT_BETWEEN;
+
+    app->list = ar_ui_box(box, now->players * one, 14);
+    lv_obj_align(app->list, LV_ALIGN_CENTER, 0, 82);
+    for (int player = 0; player < now->players; player++) {
+        for (int i = 0; i < needed; i++) {
+            lv_obj_t *dot = ar_ui_circle(app->list, 12, 0);
+            lv_obj_set_style_bg_color(dot, life_text_color(app, player), 0);
+            lv_obj_set_style_border_color(dot, life_text_color(app, player), 0);
+            lv_obj_set_style_border_width(dot, 2, 0);
+            lv_obj_align(dot, LV_ALIGN_LEFT_MID, player * one + DOT_BETWEEN / 2 + i * DOT_STEP + (DOT_STEP - 12) / 2, 0);
+        }
+    }
 }
 
 void life_over_knob(life_app_t *app, int detents)
@@ -125,17 +163,21 @@ void life_over_build(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_
     app->told_winner = life_winner(&app->game.now);
     app->arc = ar_ui_edge_arc(box, 0, 1, 0);
     lv_arc_set_value(app->arc, 1);
-    lv_obj_align(ar_ui_label(box, AR_ICON_TROPHY, &ar_icons_36, AR_COLOR_YELLOW), LV_ALIGN_CENTER, 0, -100);
+    app->undo = ar_ui_label(box, AR_ICON_TROPHY, &ar_icons_36, AR_COLOR_YELLOW);
+    lv_obj_align(app->undo, LV_ALIGN_CENTER, 0, -100);
     app->life = ar_ui_label(box, "", &ar_font_32, AR_COLOR_TEXT);
     lv_obj_align(app->life, LV_ALIGN_CENTER, 0, -48);
     app->note = ar_ui_label(box, "", &ar_font_22, AR_COLOR_TEXT);
     lv_obj_align(app->note, LV_ALIGN_CENTER, 0, -12);
     life_clock_text(app->times.total, clock, sizeof(clock));
     app->title = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
-    lv_label_set_text_fmt(app->title, "Vez %d • %s", app->game.now.turn, clock);
+    if (app->game.now.rules.best_of > 1) lv_label_set_text_fmt(app->title, "Jogo %d • melhor de %d • %s", app->game.now.games + 1, app->game.now.rules.best_of, clock);
+    else lv_label_set_text_fmt(app->title, "Vez %d • %s", app->game.now.turn, clock);
     lv_obj_align(app->title, LV_ALIGN_CENTER, 0, 26);
     lv_obj_align(ar_ui_label(box, "Gire para mudar o vencedor", &ar_font_16, AR_COLOR_MUTED), LV_ALIGN_CENTER, 0, 58);
+    if (app->game.now.rules.best_of > 1) add_dots(app, box);
     life_add_bottom(context, box, "Voltar", on_back, "De novo", on_again);
+    app->row_value[0] = lv_obj_get_child(lv_obj_get_child(box, -1), 0);
 }
 
 /* ---------- the last games ---------- */

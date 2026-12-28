@@ -15,6 +15,8 @@
 #define KEY_MODE "mode"
 #define DEFAULT_PLAYERS 4
 #define DEFAULT_START 40
+#define COMMANDER_START 40
+#define HELD_STEP 5      /* while - or + is held */
 
 #define TICK_MS 250
 #define SPIN_MS 90
@@ -110,11 +112,25 @@ void life_show_words(lv_obj_t *label, const char *text, const lv_font_t *font)
     life_set_text(label, text);
 }
 
+int life_shown_marks(const life_app_t *app, int player, life_what_t *marks, int most)
+{
+    life_what_t all[LIFE_MANA];
+    int count = life_marks(&app->game.now, player, all, LIFE_MANA);
+    int shown = 0;
+
+    for (int i = 0; i < count; i++) {
+        if (app->page == PAGE_TABLE && (all[i] == LIFE_MONARCH || all[i] == LIFE_INITIATIVE)) continue;
+        if (shown < most) marks[shown] = all[i];
+        shown++;
+    }
+    return shown;
+}
+
 void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int most)
 {
     const life_state_t *state = &app->game.now;
     life_what_t marks[LIFE_MANA];
-    int count = life_marks(state, player, marks, most);
+    int count = life_shown_marks(app, player, marks, most);
     char text[160] = "";
     int used = 0;
 
@@ -221,8 +237,8 @@ static void refresh_rows(life_app_t *app)
     for (int i = 0; i < app->row_count; i++) {
         life_what_t what = app->row_what[i];
         int value = life_get(now, LV_MAX(app->player, 0), what);
-        bool lethal = (what == LIFE_POISON && value >= LIFE_POISON_LETHAL) ||
-                      (what < LIFE_POISON && value >= LIFE_COMMANDER_LETHAL);
+        int limit = what == LIFE_POISON ? now->rules.poison_lethal : what < LIFE_POISON ? now->rules.commander_lethal : 0;
+        bool lethal = limit > 0 && value >= limit;
         if (life_is_yes_or_no(what)) life_set_text(app->row_value[i], value ? "Sim" : "Não");
         else life_set_number(app->row_value[i], value);
         lv_obj_set_style_text_color(app->row_value[i], lv_color_hex(lethal ? LIFE_LOSS : value != 0 ? AR_COLOR_TEXT : AR_COLOR_DISABLED), 0);
@@ -234,6 +250,9 @@ static void light(lv_obj_t *button, bool chosen, uint32_t color)
     lv_obj_set_style_bg_color(button, lv_color_hex(chosen ? color : AR_COLOR_SURFACE), 0);
 }
 
+/* A cure is only life; what was chosen waits for the damage to come back. */
+static unsigned kind_now(const life_app_t *app) { return app->attack_amount < 0 ? 0 : app->attack_kind; }
+
 static void refresh_attack(life_app_t *app)
 {
     life_set_number(app->life, app->attack_amount);
@@ -243,15 +262,16 @@ static void refresh_attack(life_app_t *app)
                                   life_seat_color(app, i), 0);
     }
     bool heals = app->attack_amount < 0;
-    bool drains = app->attack_kind & LIFE_ATTACK_DRAIN;
-    unsigned kills = life_attack_kills(&app->game.now, app->attack_from, app->attack_targets, app->attack_amount, app->attack_kind);
+    unsigned kind = kind_now(app);
+    bool drains = kind & LIFE_ATTACK_DRAIN;
+    unsigned kills = life_attack_kills(&app->game.now, app->attack_from, app->attack_targets, app->attack_amount, kind);
     char text[64] = "";
 
     lv_obj_set_style_text_color(app->life, lv_color_hex(heals ? LIFE_GAIN : AR_COLOR_TEXT), 0);
     if (heals) lv_label_set_text_fmt(app->life, "+%d", -app->attack_amount);
-    light(app->option[0], app->attack_kind & LIFE_ATTACK_COMMANDER, AR_COLOR_PURPLE);
-    light(app->option[1], app->attack_kind & LIFE_ATTACK_POISON, AR_COLOR_PURPLE);
-    light(app->option[2], app->attack_kind & (LIFE_ATTACK_LIFELINK | LIFE_ATTACK_DRAIN), AR_COLOR_PURPLE);
+    light(app->option[0], kind & LIFE_ATTACK_COMMANDER, AR_COLOR_PURPLE);
+    light(app->option[1], kind & LIFE_ATTACK_POISON, AR_COLOR_PURPLE);
+    light(app->option[2], kind & (LIFE_ATTACK_LIFELINK | LIFE_ATTACK_DRAIN), AR_COLOR_PURPLE);
     life_set_text(lv_obj_get_child(app->option[2], 1), drains ? "Dreno" : "Vínculo");
     for (int i = 0; i < 3; i++) lv_obj_set_style_opa(app->option[i], heals ? LV_OPA_40 : LV_OPA_COVER, 0);
     if (kills != 0) {
@@ -263,6 +283,8 @@ static void refresh_attack(life_app_t *app)
         lv_snprintf(text, sizeof(text), "Cura");
     } else if (drains) {
         lv_snprintf(text, sizeof(text), "Cada um perde, você ganha %d", app->attack_amount);
+    } else if (kind & LIFE_ATTACK_COMMANDER) {
+        lv_snprintf(text, sizeof(text), "Dano de comandante");
     }
     life_set_text(app->note, text);
     lv_obj_set_style_text_color(app->note, lv_color_hex(kills != 0 ? LIFE_LOSS : AR_COLOR_MUTED), 0);
@@ -275,7 +297,12 @@ static void turn_attack(life_app_t *app, int detents)
 
     step = LV_CLAMP(-LIFE_COUNT_MAX, step + detents, LIFE_COUNT_MAX - 1);
     app->attack_amount = step >= 0 ? step + 1 : step;
-    if (app->attack_amount < 0) app->attack_kind = 0;
+}
+
+static void refresh_adjust(life_app_t *app)
+{
+    lv_label_set_text_fmt(app->title, "%s: %d", life_seat_long(app, app->player), app->game.now.life[app->player]);
+    life_set_number(app->life, life_get(&app->game.now, app->player, app->adjusted));
 }
 
 static void refresh_new(life_app_t *app)
@@ -335,6 +362,8 @@ void life_refresh(life_app_t *app)
     case PAGE_SEATING: life_seating_refresh(app); break;
     case PAGE_OVER: life_over_refresh(app); break;
     case PAGE_EXACT: life_exact_refresh(app); break;
+    case PAGE_RULES: life_rules_refresh(app); break;
+    case PAGE_ADJUST: refresh_adjust(app); break;
     case PAGE_PAST:
     case PAGE_ROOM:
     case PAGE_DECKS:
@@ -404,8 +433,7 @@ static void on_tick(ar_app_context_t *context)
 
     if (app->game.now.players > 0 && (app->second_ms += TICK_MS) >= 1000) {
         app->second_ms -= 1000;
-        app->times.total++;
-        app->times.turn[app->game.now.turn_player]++;
+        life_clock_second(app);
         if (app->page == PAGE_STATS) refresh_stats(app);
         if (app->page == PAGE_TABLE) life_table_refresh_clock(app);
         if (app->page == PAGE_MINE) life_mine_refresh_clock(app);
@@ -434,7 +462,7 @@ static void on_spin(ar_app_context_t *context)
     if (app->spin_left == 0) return;
     app->spin_left--;
     if (app->spin_left == 0) {
-        app->begins_left_ms = LIFE_MOVE_MS;
+        app->begins_left_ms = LIFE_BEGINS_MS;
         ar_app_sound(1200, 40);
     }
     if (app->page == PAGE_TABLE) life_table_refresh(app);
@@ -461,6 +489,22 @@ void life_edit_seat(lv_event_t *event)
     life_app_t *app = ar_app_data(context);
     app->seat_back = PAGE_PLAYER;
     life_open_page(context, PAGE_SEAT);
+}
+
+static void on_rules(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+    app->rules_back = app->page;
+    life_open_page(context, PAGE_RULES);
+}
+
+static void on_pause(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+    app->paused = !app->paused;
+    life_open_page(context, PAGE_TABLE);
 }
 
 static void on_room(lv_event_t *event)
@@ -533,7 +577,9 @@ void life_apply_pass(ar_app_context_t *context)
 
     begin_single_move(app);
     app->begins_left_ms = 0;
+    app->paused = false;
     life_pass_turn(&app->game);
+    life_clock_restart(app);
     life_save(context);
 }
 
@@ -696,15 +742,25 @@ static void on_choose_start(lv_event_t *event)
     life_refresh(app);
 }
 
+/* What is around a game that was just made. */
+static void game_begins(life_app_t *app)
+{
+    app->move_left_ms = 0;
+    app->player = LIFE_NOBODY;
+    memset(&app->times, 0, sizeof(app->times));
+    app->second_ms = 0;
+    /* There are cards to shuffle first: a limit waits for a tap on the centre. */
+    app->paused = life_clock_limited(app);
+    life_clock_restart(app);
+}
+
 static void begin_game(ar_app_context_t *context)
 {
     life_app_t *app = ar_app_data(context);
 
-    app->move_left_ms = 0;
     life_new_game(&app->game, app->new_players, app->new_start, ar_app_random(app->new_players));
-    app->player = LIFE_NOBODY;
-    memset(&app->times, 0, sizeof(app->times));
-    app->second_ms = 0;
+    life_use_rules(&app->game, &app->setup.rules);
+    game_begins(app);
     app->spin_left = life_alone(app) ? 0 : SPIN_ROUNDS * app->new_players;
 }
 
@@ -772,34 +828,39 @@ static void on_over(lv_event_t *event)
     life_open_page(context, PAGE_OVER);
 }
 
-/* The same people, places and first life. */
+/* The same people, places and first life. In a match of two the loser begins. */
 static void on_again(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
 
+    const life_state_t *now = &app->game.now;
+    bool two = now->players == 2 && app->over_winner > 0;
+    bool drawn = !app->setup.in_order && !(two && now->rules.best_of > 1);
+    int first = drawn ? ar_app_random(now->players) : two ? 2 - app->over_winner : (now->first_player + 1) % now->players;
+
     life_record(context, app->over_winner);
-    app->new_players = app->game.now.players;
-    app->new_start = app->game.now.start;
-    begin_game(context);
+    life_next_game(&app->game, app->over_winner, first);
+    game_begins(app);
+    app->spin_left = drawn ? SPIN_ROUNDS * now->players : 0;
+    app->begins_left_ms = drawn ? 0 : LIFE_BEGINS_MS;
     life_save(context);
     life_open_page(context, PAGE_TABLE);
 }
 
 static void on_leave_seating(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_NEW); }
 
-/* The first tap chooses the row; the next ones add one, or change yes and no. */
+/* A tap adds one, or changes yes and no, and leaves the row to the knob. */
 static void on_row(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
     int row = life_index_of(event);
     life_what_t what = app->row_what[row];
-    bool chosen = app->focus == row;
 
     app->focus = ar_ui_list_knob(app->list, app->focus, row - app->focus);
     if (life_is_yes_or_no(what)) life_turn_value(context, what, life_get(&app->game.now, app->player, what) ? -1 : 1);
-    else if (chosen) life_turn_value(context, what, 1);
+    else life_turn_value(context, what, 1);
 }
 
 static void on_clear_mana(lv_event_t *event)
@@ -888,8 +949,8 @@ static void on_apply(lv_event_t *event)
     life_app_t *app = ar_app_data(context);
 
     app->player = app->attack_from;
-    if (is_guest(app)) life_room_ask_attack(context, app->attack_targets, app->attack_amount, app->attack_kind);
-    else life_apply_attack(context, app->attack_from, app->attack_targets, app->attack_amount, app->attack_kind);
+    if (is_guest(app)) life_room_ask_attack(context, app->attack_targets, app->attack_amount, kind_now(app));
+    else life_apply_attack(context, app->attack_from, app->attack_targets, app->attack_amount, kind_now(app));
     life_open_page(context, PAGE_TABLE);
 }
 
@@ -913,6 +974,7 @@ static int page_facing(const life_app_t *app)
     case PAGE_DICE:
     case PAGE_OVER:
     case PAGE_PAST:
+    case PAGE_RULES:
     case PAGE_SEATING: reader = app->menu_player; break;
     default: reader = app->player; break;
     }
@@ -1133,6 +1195,47 @@ static void build_mana(ar_app_context_t *context, lv_obj_t *box)
     life_add_bottom(context, box, "Zerar", on_clear_mana, "Pronto", on_table);
 }
 
+static void on_adjust_step(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+    int amount = life_step_of(app, event, HELD_STEP);
+
+    if (amount != 0) life_turn_value(context, app->adjusted, amount);
+}
+
+static void on_marks(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_MARKS); }
+
+/* One counter, large, for who only wants to correct it. */
+static void build_adjust(ar_app_context_t *context, lv_obj_t *box)
+{
+    life_app_t *app = ar_app_data(context);
+    life_what_t what = app->adjusted;
+    const char *commander = what < LIFE_POISON ? life_commander_of(app, what - LIFE_COMMANDER) : NULL;
+    lv_obj_t *icon = ar_ui_label(box, looks[what].icon, &ar_icons_36, 0);
+
+    app->title = ar_ui_title(box, "");
+    lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
+    lv_obj_set_style_text_color(icon, what_color(app, what), 0);
+    lv_obj_align(icon, LV_ALIGN_CENTER, 0, -82);
+    lv_obj_align(ar_ui_label(box, commander != NULL ? commander : life_name(what), &ar_font_22, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, -42);
+    app->life = ar_ui_label(box, "", &ar_font_72, AR_COLOR_TEXT);
+    lv_obj_align(app->life, LV_ALIGN_CENTER, 0, 28);
+    life_add_step(context, box, -1, -96, 28, on_adjust_step);
+    life_add_step(context, box, 1, 96, 28, on_adjust_step);
+    life_add_bottom(context, box, "Todos", on_marks, back_name(app), on_table);
+}
+
+static void on_attack_step(lv_event_t *event)
+{
+    life_app_t *app = ar_app_data(lv_event_get_user_data(event));
+    int amount = life_step_of(app, event, HELD_STEP);
+
+    if (amount == 0) return;
+    turn_attack(app, amount);
+    life_refresh(app);
+}
+
 static void build_attack(ar_app_context_t *context, lv_obj_t *box)
 {
     static const struct { const char *icon; uint32_t color; const char *name; } kinds[] = {
@@ -1143,7 +1246,9 @@ static void build_attack(ar_app_context_t *context, lv_obj_t *box)
     int column = 0;
 
     app->attack_amount = 1;
-    app->attack_kind = 0;
+    /* On one player, in a game that begins as those of commanders do. */
+    bool one = (app->attack_targets & (app->attack_targets - 1)) == 0;
+    app->attack_kind = one && app->game.now.start >= COMMANDER_START && !app->setup.plain_attack ? LIFE_ATTACK_COMMANDER : 0;
     app->title = ar_ui_title(box, "");
     lv_label_set_text_fmt(app->title, "%s ataca", life_seat_long(app, app->attack_from));
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->attack_from), 0);
@@ -1157,6 +1262,8 @@ static void build_attack(ar_app_context_t *context, lv_obj_t *box)
     }
     app->life = ar_ui_label(box, "", &ar_font_72, AR_COLOR_TEXT);
     lv_obj_align(app->life, LV_ALIGN_CENTER, 0, -26);
+    life_add_step(context, box, -1, -106, -26, on_attack_step);
+    life_add_step(context, box, 1, 106, -26, on_attack_step);
     app->note = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
     lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 13);
     for (int i = 0; i < 3; i++) {
@@ -1196,6 +1303,8 @@ static void build_menu(ar_app_context_t *context, lv_obj_t *box)
         life_add_done(context, box, "Pronto", on_table);
         return;
     }
+    add_tile(app->list, app->paused ? AR_ICON_PLAY : AR_ICON_PAUSE, AR_COLOR_YELLOW, app->paused ? "Seguir" : "Pausar", on_pause, context);
+    add_tile(app->list, AR_ICON_STOPWATCH, 0x38D0F6, "Regras", on_rules, context);
     if (!life_alone(app)) add_tile(app->list, AR_ICON_GRID, 0xE0C3FF, "Lugares", on_seats, context);
     if (!life_alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, now->reversed ? "Anti-hor." : "Horário", on_direction, context);
     if (!life_alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, app->face_players ? "Vira: sim" : "Vira: não", on_face, context);
@@ -1281,7 +1390,8 @@ static void build_stats(ar_app_context_t *context, lv_obj_t *box)
     app->life = ar_ui_label(box, "", &ar_font_32, AR_COLOR_TEXT);
     lv_obj_align(app->life, LV_ALIGN_TOP_MID, 0, 28);
     app->title = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
-    lv_label_set_text_fmt(app->title, "Vez %d • tempo de cada um", now->turn);
+    if (now->rules.best_of > 1 && !life_in_room(app)) lv_label_set_text_fmt(app->title, "Jogo %d • melhor de %d • vez %d", now->games + 1, now->rules.best_of, now->turn);
+    else lv_label_set_text_fmt(app->title, "Vez %d • tempo de cada um", now->turn);
     lv_obj_align(app->title, LV_ALIGN_TOP_MID, 0, 70);
     for (int column = 0; column < now->players; column++) {
         int player = order[column];
@@ -1341,13 +1451,14 @@ static void build_mode(ar_app_context_t *context, lv_obj_t *box)
         lv_obj_set_clickable(card, true);
         lv_obj_set_user_data(card, (void *)(intptr_t)i);
         lv_obj_add_event_cb(card, on_choose_mode, LV_EVENT_CLICKED, context);
-        lv_obj_align(card, LV_ALIGN_CENTER, (i * 2 - (count - 1)) * 57, -8);
+        lv_obj_align(card, LV_ALIGN_CENTER, (i * 2 - (count - 1)) * 57, -26);
         lv_obj_align(ar_ui_label(card, modes[i].icon, &ar_icons_36, modes[i].color), LV_ALIGN_CENTER, 0, -24);
         lv_obj_t *text = ar_ui_label(card, modes[i].text, &ar_font_16, AR_COLOR_TEXT);
         lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(text, LV_ALIGN_CENTER, 0, 30);
         app->mode_card[i] = card;
     }
+    lv_obj_align(ar_ui_pill(box, 112, "Regras", on_rules, context), LV_ALIGN_CENTER, 0, 70);
     life_add_bottom(context, box, has_game ? back_name(app) : "Voltar", has_game ? on_table : on_exit_app, "Continuar", on_mode_chosen);
 }
 
@@ -1423,6 +1534,8 @@ void life_open_page(ar_app_context_t *context, life_page_t page)
     case PAGE_OVER: life_over_build(context, app->page_box, on_table, on_again); break;
     case PAGE_PAST: life_past_build(context, app->page_box); break;
     case PAGE_EXACT: life_exact_build(context, app->page_box); break;
+    case PAGE_RULES: life_rules_build(context, app->page_box); break;
+    case PAGE_ADJUST: build_adjust(context, app->page_box); break;
     case PAGE_ROOM: life_room_build(context, app->page_box); break;
     case PAGE_ROOM_CODE: life_code_build(context, app->page_box); break;
     case PAGE_MINE: life_mine_build(context, app->page_box); break;
@@ -1481,6 +1594,8 @@ static void life_knob(ar_app_context_t *context, int detents)
         break;
     case PAGE_OVER: life_over_knob(app, detents); break;
     case PAGE_EXACT: life_exact_knob(app, detents); break;
+    case PAGE_RULES: life_rules_knob(context, detents); break;
+    case PAGE_ADJUST: life_turn_value(context, app->adjusted, detents); break;
     case PAGE_DECKS:
     case PAGE_MENU:
     case PAGE_PAST:
@@ -1509,7 +1624,11 @@ static bool life_create(ar_app_context_t *context)
     app->one_life = ar_app_load(context, KEY_ONE_LIFE, 0) != 0;
     app->seats_turned = (int)LV_CLAMP(0, ar_app_load(context, KEY_TURNED, 0), LIFE_PLAYERS_MAX - 1);
     life_seats_load(context);
-    if (ar_app_load_data(context, KEY_GAME, now, sizeof(*now)) == sizeof(*now) && life_state_valid(now)) {
+    life_setup_load(context);
+    life_state_t saved = {0};
+    size_t size = ar_app_load_data(context, KEY_GAME, &saved, sizeof(saved));
+    if (life_state_read(now, &saved, size)) {
+        app->paused = life_clock_limited(app);
         if (ar_app_load_data(context, KEY_TIMES, &app->times, sizeof(app->times)) != sizeof(app->times)) {
             memset(&app->times, 0, sizeof(app->times));
             app->times.total = (uint32_t)LV_MAX(ar_app_load(context, KEY_CLOCK, 0), 0);
@@ -1526,7 +1645,7 @@ const ar_app_t app_life = {
     .manifest = {
         .id = "com.arrudeia.life",
         .name = "Vida",
-        .version = "0.9.0",
+        .version = "0.11.0",
         .icon = AR_ICON_HEART,
         .color = AR_COLOR_RED,
         .permissions = AR_PERMISSION_STORAGE | AR_PERMISSION_ROOM,
