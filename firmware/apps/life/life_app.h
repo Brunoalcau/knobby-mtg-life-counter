@@ -10,6 +10,7 @@
 #define LIFE_MOVE_MS 2500  /* a pause this long ends a move */
 #define LIFE_BEGINS_MS 5000  /* to choose someone else to begin */
 #define LIFE_NOBODY -1
+#define LIFE_TILES_MAX 5   /* at the edge of each player: the counters and how many more */
 
 /* One person, everyone around this device, or one device for each. */
 enum { LIFE_SOLO, LIFE_SHARED, LIFE_EACH };
@@ -231,11 +232,14 @@ typedef struct {
     lv_obj_t *table;
     lv_obj_t *seat_life[LIFE_PLAYERS_MAX];
     lv_obj_t *seat_note[LIFE_PLAYERS_MAX];
+    lv_obj_t *seat_name[LIFE_PLAYERS_MAX];
+    lv_obj_t *seat_change[LIFE_PLAYERS_MAX];  /* in the place of the name for a moment */
     lv_obj_t *hub;
     lv_obj_t *hub_turn;
     lv_obj_t *hub_clock;
     uint8_t seat_look[LIFE_PLAYERS_MAX];
-    bool seat_corner[LIFE_PLAYERS_MAX];  /* the arrow left its place to the marks or to the change */
+    lv_obj_t *seat_tile[LIFE_PLAYERS_MAX][LIFE_TILES_MAX];
+    uint8_t seat_band[LIFE_PLAYERS_MAX][LIFE_TILES_MAX];  /* what each part of the edge shows, 0 for nothing */
     lv_point_t pressed_at;
     int drag_to;         /* player under the finger, LIFE_PLAYERS_MAX for all, or LIFE_NOBODY */
     bool dragging;
@@ -275,6 +279,9 @@ lv_color_t life_color_on_black(int color);
 /* The name, or "J1" and "Jogador 1". */
 const char *life_seat_short(const life_app_t *app, int player);
 const char *life_seat_long(const life_app_t *app, int player);
+/* Two letters of the name, never the same for two players, or "J1". */
+#define LIFE_TAG_SIZE 4
+void life_seat_tag(const life_app_t *app, int player, char tag[LIFE_TAG_SIZE]);
 
 void life_open_page(ar_app_context_t *context, life_page_t page);
 /* Changes the player who is lit. Close changes of the same thing are one move. */
@@ -298,6 +305,9 @@ void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int mos
 /* What life_show_marks shows. The table has its own place for what only one
  * player can hold. */
 int life_shown_marks(const life_app_t *app, int player, life_what_t *marks, int most);
+/* Damage from a commander says from whom, so it can go without the icon. */
+void life_mark_text(const life_app_t *app, int player, life_what_t what, bool icon, char *text, size_t size);
+lv_color_t life_mark_color(const life_app_t *app, life_what_t what);
 void life_show_words(lv_obj_t *label, const char *text, const lv_font_t *font);
 /* How much life the move in progress took from or gave to this player. */
 int life_move_change(const life_app_t *app, int player);

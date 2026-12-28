@@ -99,7 +99,42 @@ const char *life_seat_long(const life_app_t *app, int player)
     return app->seats.name[player][0] != '\0' ? app->seats.name[player] : usual[player];
 }
 
-static lv_color_t what_color(const life_app_t *app, life_what_t what)
+/* ANA is AN; ANDRE, who sits after ANA, is AD. */
+void life_seat_tag(const life_app_t *app, int player, char tag[LIFE_TAG_SIZE])
+{
+    char tags[LIFE_PLAYERS_MAX][LIFE_TAG_SIZE];
+
+    for (int i = 0; i <= player; i++) {
+        /* Who plays alone has opponents, but they are not the ones of the last table. */
+        const char *name = life_alone(app) ? "" : app->seats.name[i];
+        bool free = false;
+
+        for (int second = 1; name[0] != '\0' && !free; second++) {
+            if (name[second] == ' ') continue;
+            tags[i][0] = name[0];
+            tags[i][1] = name[second];
+            tags[i][2] = '\0';
+            free = true;
+            for (int before = 0; before < i; before++) free &= strcmp(tags[before], tags[i]) != 0;
+            if (name[second] == '\0') break;
+        }
+        if (!free) lv_snprintf(tags[i], LIFE_TAG_SIZE, "J%c", '1' + i);
+    }
+    memcpy(tag, tags[player], LIFE_TAG_SIZE);
+}
+
+/* Whose commander: its name, or the player's, or only the number. */
+static void mark_name(const life_app_t *app, life_what_t what, char *text, size_t size)
+{
+    int from = what - LIFE_COMMANDER;
+    bool commander = what >= LIFE_COMMANDER && what < LIFE_POISON;
+
+    if (commander && life_commander_of(app, from) != NULL) lv_snprintf(text, size, "%s", life_commander_of(app, from));
+    else if (commander && !life_alone(app) && app->seats.name[from][0] != '\0') lv_snprintf(text, size, "Cmd %s", app->seats.name[from]);
+    else lv_snprintf(text, size, "%s", life_name(what));
+}
+
+lv_color_t life_mark_color(const life_app_t *app, life_what_t what)
 {
     if (what >= LIFE_COMMANDER && what < LIFE_POISON) return life_text_color(app, what - LIFE_COMMANDER);
     return lv_color_hex(looks[what].color);
@@ -131,6 +166,22 @@ int life_shown_marks(const life_app_t *app, int player, life_what_t *marks, int 
     return shown;
 }
 
+void life_mark_text(const life_app_t *app, int player, life_what_t what, bool icon, char *text, size_t size)
+{
+    int value = life_get(&app->game.now, player, what);
+    char tag[LIFE_TAG_SIZE];
+    int used = 0;
+
+    /* From whom, since two colours can be close. */
+    if (what < LIFE_POISON) {
+        life_seat_tag(app, what - LIFE_COMMANDER, tag);
+        used = lv_snprintf(text, size, "%s ", tag);
+    }
+    if (!icon) lv_snprintf(text + used, size - (size_t)used, "%d", value);
+    else if (life_is_yes_or_no(what)) lv_snprintf(text + used, size - (size_t)used, "%s", looks[what].icon);
+    else lv_snprintf(text + used, size - (size_t)used, "%s %d", looks[what].icon, value);
+}
+
 void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int most)
 {
     const life_state_t *state = &app->game.now;
@@ -141,11 +192,15 @@ void life_show_marks(const life_app_t *app, lv_obj_t *label, int player, int mos
 
     for (int i = 0; i < LV_MIN(count, most); i++) {
         life_what_t what = marks[i];
-        lv_color_t color = what_color(app, what);
+        lv_color_t color = life_mark_color(app, what);
         used += lv_snprintf(text + used, sizeof(text) - (size_t)used, "%s#%02X%02X%02X ", i > 0 ? "  " : "",
                             color.red, color.green, color.blue);
         /* From whom, since two colours can be close. */
-        if (what < LIFE_POISON) used += lv_snprintf(text + used, sizeof(text) - (size_t)used, "J%d ", what - LIFE_COMMANDER + 1);
+        if (what < LIFE_POISON) {
+            char tag[LIFE_TAG_SIZE];
+            life_seat_tag(app, what - LIFE_COMMANDER, tag);
+            used += lv_snprintf(text + used, sizeof(text) - (size_t)used, "%s ", tag);
+        }
         used += lv_snprintf(text + used, sizeof(text) - (size_t)used, "%s#", looks[what].icon);
         if (life_is_yes_or_no(what)) continue;
         used += lv_snprintf(text + used, sizeof(text) - (size_t)used, " %d", life_get(state, player, what));
@@ -1143,9 +1198,17 @@ static void add_value(life_app_t *app, lv_obj_t *row, life_what_t what, lv_align
 static void add_counter(ar_app_context_t *context, life_what_t what)
 {
     life_app_t *app = ar_app_data(context);
-    lv_obj_t *tile = add_tile(app->list, looks[what].icon, 0, looks[what].name, on_row, context);
+    char name[16];
 
-    lv_obj_set_style_text_color(lv_obj_get_child(tile, 0), what_color(app, what), 0);
+    lv_snprintf(name, sizeof(name), "%s", looks[what].name);
+    if (what < LIFE_POISON) {
+        char tag[LIFE_TAG_SIZE];
+        life_seat_tag(app, what - LIFE_COMMANDER, tag);
+        lv_snprintf(name, sizeof(name), "Cmd %s", tag);
+    }
+    lv_obj_t *tile = add_tile(app->list, looks[what].icon, 0, name, on_row, context);
+
+    lv_obj_set_style_text_color(lv_obj_get_child(tile, 0), life_mark_color(app, what), 0);
     lv_obj_align(lv_obj_get_child(tile, 0), LV_ALIGN_TOP_MID, -18, 7);
     add_value(app, tile, what, LV_ALIGN_TOP_MID, 18, 6);
     if (life_is_yes_or_no(what)) {
@@ -1178,8 +1241,9 @@ static void add_value_row(ar_app_context_t *context, const char *icon, lv_color_
 
     lv_obj_set_style_text_color(mark, color, 0);
     lv_obj_align(mark, LV_ALIGN_LEFT_MID, 22, 0);
-    const char *commander = what < LIFE_POISON ? life_commander_of(app, what - LIFE_COMMANDER) : NULL;
-    lv_obj_t *name = ar_ui_label(row, commander != NULL ? commander : life_name(what), &ar_font_16, AR_COLOR_TEXT);
+    char words[32];
+    mark_name(app, what, words, sizeof(words));
+    lv_obj_t *name = ar_ui_label(row, words, &ar_font_16, AR_COLOR_TEXT);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_size(name, 136, 20);
@@ -1196,7 +1260,7 @@ static void build_marks(ar_app_context_t *context, lv_obj_t *box)
 
     life_start_list(app, box, "");
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
-    for (int i = 0; i < count; i++) add_value_row(context, looks[marks[i]].icon, what_color(app, marks[i]), marks[i]);
+    for (int i = 0; i < count; i++) add_value_row(context, looks[marks[i]].icon, life_mark_color(app, marks[i]), marks[i]);
     app->focus = ar_ui_list_knob(app->list, -1, 1);
     life_add_bottom(context, box, "Todos", on_counters, back_name(app), on_table);
 }
@@ -1227,14 +1291,15 @@ static void build_adjust(ar_app_context_t *context, lv_obj_t *box)
 {
     life_app_t *app = ar_app_data(context);
     life_what_t what = app->adjusted;
-    const char *commander = what < LIFE_POISON ? life_commander_of(app, what - LIFE_COMMANDER) : NULL;
+    char words[32];
     lv_obj_t *icon = ar_ui_label(box, looks[what].icon, &ar_icons_36, 0);
 
     app->title = ar_ui_title(box, "");
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
-    lv_obj_set_style_text_color(icon, what_color(app, what), 0);
+    lv_obj_set_style_text_color(icon, life_mark_color(app, what), 0);
     lv_obj_align(icon, LV_ALIGN_CENTER, 0, -82);
-    lv_obj_align(ar_ui_label(box, commander != NULL ? commander : life_name(what), &ar_font_22, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, -42);
+    mark_name(app, what, words, sizeof(words));
+    lv_obj_align(ar_ui_label(box, words, &ar_font_22, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, -42);
     app->life = ar_ui_label(box, "", &ar_font_72, AR_COLOR_TEXT);
     lv_obj_align(app->life, LV_ALIGN_CENTER, 0, 28);
     life_add_step(context, box, -1, -96, 28, on_adjust_step);
@@ -1672,7 +1737,7 @@ const ar_app_t app_life = {
     .manifest = {
         .id = "com.arrudeia.life",
         .name = "Vida",
-        .version = "0.12.1",
+        .version = "0.12.7",
         .icon = AR_ICON_HEART,
         .color = AR_COLOR_RED,
         .permissions = AR_PERMISSION_STORAGE | AR_PERMISSION_ROOM,

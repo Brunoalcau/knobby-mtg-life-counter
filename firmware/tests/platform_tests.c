@@ -1315,7 +1315,7 @@ static void test_life_app(void)
     turn(1);  /* a move of its own */
     CHECK(sees("53"));
     run_for(3000);
-    CHECK(sees("#F7A56C J1 " AR_ICON_FIST "# 6"));
+    CHECK(sees("J1 " AR_ICON_FIST " 6"));
     open_menu();
     tap_text("Histórico");
     CHECK(sees("J1 +1") && sees("J1 +12, J2 -6, J2 Cmd +6, J4 -6, J4 Cmd +6"));
@@ -1324,7 +1324,7 @@ static void test_life_app(void)
     CHECK(sees("52"));
     open_menu();
     tap_text("Desfazer");
-    CHECK(sees("40") && !sees("34") && !sees("52") && !sees("#F7A56C J1 " AR_ICON_FIST "# 6"));
+    CHECK(sees("40") && !sees("34") && !sees("52") && !sees("J1 " AR_ICON_FIST " 6"));
 
     /* Turns: tap on the centre, or the menu. */
     for (int i = 0; i < 4; i++) tap(180, 180);
@@ -1366,7 +1366,7 @@ static void test_life_app(void)
     open_life();
     CHECK(sees("33") && sees("40"));
 
-    /* What does not fit on the table becomes "...", and a tap shows all of it. */
+    /* What does not fit at the edge is counted in its last part, and a tap shows all of it. */
     press_long(93, 242);
     tap_text("Contad.");
     turn(2);
@@ -1378,8 +1378,8 @@ static void test_life_app(void)
     tap_text("Pronto");
     tap_text("Mesa");
     run_for(3000);
-    CHECK(sees("#B088F4 J2 " AR_ICON_FIST "# 2  #3DDC84 " AR_ICON_SKULL "# 3  ..."));
-    tap(107, 281);
+    CHECK(sees("J2 " AR_ICON_FIST " 2") && sees(AR_ICON_SKULL " 3") && sees(AR_ICON_RADIATION " 1") && sees("+1"));
+    tap_text(AR_ICON_SKULL " 3");
     CHECK(sees("Jogador 1: 38") && sees("Radiação") && sees("Energia") && !sees("Comida"));
     tap_text("Veneno");
     turn(-4);
@@ -1410,7 +1410,7 @@ static void test_life_app(void)
     CHECK(sees("ANA") && !sees("Jogador 1"));
     tap_text("Mesa");
     CHECK(sees("ANA") && sees("J2") && !sees("J1"));
-    CHECK(sees("#F7A56C J2 " AR_ICON_FIST "# 2  #B4E51D " AR_ICON_RADIATION "# 1  ..."));
+    CHECK(sees("J2 " AR_ICON_FIST " 2") && sees(AR_ICON_RADIATION " 1") && sees(AR_ICON_BOLT " 4"));
     CHECK(ar_nav_pop());
     run_for(100);
     open_life();
@@ -1832,7 +1832,7 @@ static void test_life_decks(void)
     tap_text("Pronto");
     tap_text("Mesa");
     run_for(3000);
-    tap(180, 36);
+    tap(180, 20);
     CHECK(sees("ANA DO MATO") && sees("Monarca"));
     tap_text("Mesa");
 
@@ -1998,7 +1998,7 @@ static void test_life_undo_on_table(void)
     tap(180, 286);
     turn(-7);
     CHECK(sees("33") && sees(CHANGED "-7"));
-    tap(180, 325);
+    tap_text(CHANGED "-7");
     CHECK(at("app") && !sees("33") && !sees(CHANGED "-7") && sees("40") && !sees("Passar"));
     /* An attack on everyone goes back whole, from any of them. */
     slide(180, 290, 180, 182);
@@ -2098,7 +2098,7 @@ static void test_life_hold_mark(void)
     tap_text("Aplicar");
     CHECK(sees("33"));
     run_for(3000);
-    lv_point_t mark = place_of("#F7A56C J1 " AR_ICON_FIST "# 7");
+    lv_point_t mark = place_of("J1 " AR_ICON_FIST " 7");
     press_long(mark.x, mark.y);
     CHECK(sees("Jogador 2: 33") && sees("7") && sees("Todos"));
     lv_point_t plus = place_of("+");
@@ -2625,7 +2625,7 @@ static void test_life_turned_seats(void)
 static void test_life_arrows(void)
 {
     static const lv_point_t edges[] = {{180, 344}, {16, 180}, {180, 16}, {344, 180}};
-    static const lv_point_t pairs[] = {{18, 206}, {18, 154}, {342, 154}, {342, 206}};
+    static const lv_point_t pairs[] = {{15, 203}, {62, 62}, {298, 62}, {298, 298}};  /* the first one has marks */
 
     new_table("4");
     for (int i = 0; i < 4; i++) {
@@ -2636,13 +2636,12 @@ static void test_life_arrows(void)
     }
     CHECK(sees("40") && !sees("41") && !sees("39"));
 
-    /* With the change or the marks in its place, it waits in the corner. */
+    /* What changed does not move it; only the marks send it to the corner. */
     static const lv_point_t corners[] = {{80, 313}, {47, 80}, {280, 47}, {313, 280}};
     for (int i = 0; i < 4; i++) {
         tap(corners[i].x, corners[i].y);
-        CHECK(!sees("Passar"));
-        run_for(200);
-        tap(corners[i].x, corners[i].y);
+        CHECK(!sees("Passar") && sees(CHANGED "-1"));
+        tap(edges[i].x, edges[i].y);
         CHECK(sees("Passar"));
         CHECK(LV_ABS(place_of("Mesa").x - edges[i].x) < 60 && LV_ABS(place_of("Mesa").y - edges[i].y) < 60);
         find_and_tap("Desfazer");
@@ -2658,7 +2657,7 @@ static void test_life_arrows(void)
     run_for(3000);
     CHECK(sees("27"));
     tap(180, 344);
-    CHECK(!sees("Passar") && sees("Todos"));  /* the marks have the whole edge */
+    CHECK(!sees("Passar") && sees("Todos"));  /* the marks have the rest of the edge */
     tap_text("Mesa");
     tap(80, 313);
     CHECK(sees("Passar") && place_of("Mesa").y > 280);
@@ -2684,6 +2683,144 @@ static void test_life_arrows(void)
     run_for(100);
 }
 
+/* Damage from a commander says from whom with two letters of the name. */
+static void test_life_tags(void)
+{
+    new_table("4");
+    press_long(180, 278);
+    tap_text("Contad.");
+    CHECK(sees("Cmd J2") && sees("Cmd J3") && sees("Cmd J4"));
+    tap_text("Cmd J2");
+    turn(6);
+    tap_text("Cmd J3");
+    turn(4);
+    tap_text("Pronto");
+    tap_text("Mesa");
+    run_for(3000);
+    CHECK(sees("J2 " AR_ICON_FIST " 7") && sees("J3 " AR_ICON_FIST " 5"));
+    write_person(80, 180, "ANA");
+    CHECK(sees("AN " AR_ICON_FIST " 7") && sees("J3 " AR_ICON_FIST " 5"));
+    /* A letter that the font does not have would be an empty box. */
+    const lv_font_t *font = lv_obj_get_style_text_font(find_label(lv_screen_active(), "AN " AR_ICON_FIST " 7"), LV_PART_MAIN);
+    for (uint32_t letter = 'A'; letter <= 'Z'; letter++) {
+        lv_font_glyph_dsc_t glyph;
+        CHECK(lv_font_get_glyph_dsc(font, &glyph, letter, 0) && !glyph.is_placeholder);
+    }
+    /* Two names that begin the same are still told apart. */
+    write_person(180, 82, "AN DRE");
+    CHECK(sees("AN " AR_ICON_FIST " 7") && sees("AD " AR_ICON_FIST " 5"));
+    lv_point_t mark = place_of("AD " AR_ICON_FIST " 5");
+    press_long(mark.x, mark.y);
+    CHECK(sees("Cmd AN DRE"));
+    tap_text("Todos");
+    CHECK(sees("Cmd ANA") && sees("Cmd AN DRE"));
+    tap_text("Todos");
+    CHECK(sees("Cmd AN") && sees("Cmd AD") && sees("Cmd J4") && !sees("Cmd J2"));
+    tap_text("Pronto");
+    tap_text("Mesa");
+    /* One letter is enough when there is no other. */
+    write_person(280, 180, "W");
+    press_long(180, 278);
+    tap_text("Contad.");
+    CHECK(sees("Cmd W"));
+    tap_text("Pronto");
+    tap_text("Mesa");
+    /* The next tests want the seats without names. */
+    static const lv_point_t named[] = {{80, 180}, {180, 82}, {280, 180}};
+    for (int i = 0; i < 3; i++) {
+        press_long(named[i].x, named[i].y);
+        tap_text("Editar");
+        tap_text("Jogador");
+        tap_text("Nenhum");
+        tap_text("Pronto");
+        tap_text("Mesa");
+    }
+    CHECK(sees("J2 " AR_ICON_FIST " 7") && sees("J3 " AR_ICON_FIST " 5"));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* Each counter has its own part of the edge, however many people play. */
+static void test_life_edge(void)
+{
+    static const char *const names[] = {"Veneno", "Radiação", "Energia", "Exper.", "Tesouro"};
+    static const char *const marks[] = {AR_ICON_SKULL " 1", AR_ICON_RADIATION " 1", AR_ICON_BOLT " 1", AR_ICON_STAR " 1", AR_ICON_GEM " 1"};
+    static const struct { const char *players; bool pairs; int fits; } tables[] = {{"2", false, 4}, {"3", false, 4}, {"4", false, 3}, {"4", true, 3}};
+
+    for (int table = 0; table < 4; table++) {
+        bool pairs = tables[table].pairs;
+        int fits = tables[table].fits;
+        lv_point_t number = pairs ? (lv_point_t){104, 240} : (lv_point_t){180, 286};
+
+        new_table(tables[table].players);
+        if (pairs) {
+            open_menu();
+            find_and_tap("Lugares");
+            tap_text("Um por lado");
+            tap_text("Todos na mesa");
+            tap_text("Pronto");
+        }
+        for (int count = 1; count <= 5; count++) {
+            press_long(number.x, number.y);
+            tap_text("Contad.");
+            find_and_tap(names[count - 1]);
+            tap_text("Pronto");
+            tap_text("Mesa");
+            int shown = LV_MIN(count, fits);
+            for (int i = 0; i < 5; i++) CHECK(sees(marks[i]) == (i < shown));
+            for (int i = 0; i < shown; i++) {
+                /* From left to right for who reads it, and all of it at the edge. */
+                lv_point_t place = place_of(marks[i]);
+                int x = place.x - 180, y = place.y - 180;
+                CHECK(y > 0 && x * x + y * y > 155 * 155 && x * x + y * y < 170 * 170);
+                if (i > 0) CHECK(place.x > place_of(marks[i - 1]).x);
+                press_long(place.x, place.y);
+                CHECK(sees("1") && sees("Todos") && !sees(names[(i + 1) % 5]));
+                tap_text("Mesa");
+                tap(place.x, place.y);
+                CHECK(sees(names[0]) && sees("Todos"));
+                tap_text("Mesa");
+            }
+            if (count > fits) {
+                char more[8];
+                snprintf(more, sizeof(more), "+%d", count - shown);
+                CHECK(sees(more));
+                lv_point_t place = place_of(more);
+                press_long(place.x, place.y);
+                CHECK(sees(names[0]) && sees(names[1]) && sees(names[2]) && sees("Todos"));
+                tap_text("Mesa");
+            }
+        }
+        /* The edge took nothing from the - and the +. */
+        int step = pairs ? 44 : 58;
+        tap(number.x + step, number.y);
+        tap(number.x + step, number.y);
+        tap(number.x - step, number.y);
+        /* What changed takes the place of the name, and the counters stay. */
+        CHECK(sees(CHANGED "+1") && sees(marks[0]) && place_of(CHANGED "+1").y < number.y - 20);
+        tap_text(CHANGED "+1");
+        CHECK(!sees(CHANGED "+1") && sees(marks[0]) && !sees("Todos"));
+        /* Quick taps a little out of place are still a "-", and the arrow is out of the marks. */
+        for (int i = 0; i < 10; i++) tap(number.x - step - i, number.y + 4 + i);
+        CHECK(sees(CHANGED "-10") && !sees("Todos") && !sees("Passar"));
+        tap_text(CHANGED "-10");
+        if (pairs) {
+            tap(15, 203);
+            CHECK(sees("Passar"));
+            tap_text("Mesa");
+        }
+        if (pairs) {
+            open_menu();
+            find_and_tap("Lugares");
+            tap_text("Dois por lado");
+            tap_text("Todos na mesa");
+            tap_text("Pronto");
+        }
+        CHECK(ar_nav_pop());
+        run_for(100);
+    }
+}
+
 /* The centre of the table has the time of this game. */
 static void test_life_clock(void)
 {
@@ -2697,6 +2834,35 @@ static void test_life_clock(void)
     CHECK(strcmp(text, "59:59") == 0);
     life_clock_text(3725, text, sizeof(text));
     CHECK(strcmp(text, "1h02") == 0);
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* The centre is turned to whose turn it is, however people sit. */
+static void test_life_hub_faces_turn(void)
+{
+    static const lv_point_t around[] = {{0, -11}, {11, 0}, {0, 11}, {-11, 0}};
+    static const lv_point_t pairs[] = {{0, -11}, {0, 11}, {0, 11}, {0, -11}};
+
+    sim_random = first_player;
+    new_table("4");
+    for (int way = 0; way < 2; way++) {
+        const lv_point_t *turn_at = way == 0 ? around : pairs;
+        run_for(5000);
+        for (int player = 0; player < 4; player++) {
+            char turn[16];
+            snprintf(turn, sizeof(turn), "%d " AR_ICON_NEXT, way + 1);
+            lv_point_t place = place_of(turn);
+            CHECK(LV_ABS(place.x - 180 - turn_at[player].x) <= 2 && LV_ABS(place.y - 180 - turn_at[player].y) <= 2);
+            tap(180, 180);
+        }
+        open_menu();
+        find_and_tap("Lugares");
+        tap_text(way == 0 ? "Um por lado" : "Dois por lado");
+        tap_text("Todos na mesa");
+        tap_text("Pronto");
+    }
+    sim_random = NULL;
     CHECK(ar_nav_pop());
     run_for(100);
 }
@@ -3502,7 +3668,7 @@ static void play_a_little(void)
 static void find_the_game(void)
 {
     open_life();
-    CHECK(sees("34") && sees("#B088F4 J2 " AR_ICON_FIST "# 6") && sees("40"));
+    CHECK(sees("34") && sees("J2 " AR_ICON_FIST " 6") && sees("40"));
 }
 
 static void find_no_game(void)
@@ -4032,7 +4198,10 @@ int main(void)
     test_life_seating();
     test_life_turned_seats();
     test_life_arrows();
+    test_life_edge();
+    test_life_tags();
     test_life_clock();
+    test_life_hub_faces_turn();
     test_life_one_at_a_time();
     test_life_times();
     test_clock_app();

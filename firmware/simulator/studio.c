@@ -438,6 +438,17 @@ static bool save_life_shots(const char *folder)
         run_for(5000);
         snprintf(name, sizeof(name), "5-vida-14-com-%d", players);
         ok &= save(folder, name);
+        if (players > 1) {
+            hold_at(180, 278);
+            tap_text("Contad.");
+            find_and_tap("Veneno");
+            find_and_tap("Energia");
+            find_and_tap("Tesouro");
+            tap_text("Pronto");
+            tap_text("Mesa");
+            snprintf(name, sizeof(name), "5-vida-77-borda-%d", players);
+            ok &= save(folder, name);
+        }
         if (players > 1) hold_at(180, 180);
         if (players == 3) {
             find_and_tap("Lugares");

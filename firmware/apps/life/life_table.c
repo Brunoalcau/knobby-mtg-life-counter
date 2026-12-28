@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "life_app.h"
 
 /* The table seen from above: one slice per player, each read from its side.
@@ -6,7 +8,7 @@
  *   tap on a player          lights the player; the knob changes the life
  *   hold the number          opens the player; a tap never does, since one that
  *                            misses the + would leave the table
- *   tap on the icons         opens the counters this player has; hold one to correct only it
+ *   tap on the edge          opens the counters this player has; hold one to correct only it
  *   tap on a player          right after the draw: that one begins instead
  *   tap on what changed      takes that move back
  *   drag the crown or gate   gives it to the player where it is dropped
@@ -17,6 +19,8 @@
 
 #define CENTER (LIFE_DISPLAY_SIZE / 2)
 #define HUB_SIZE 76
+#define HUB_TURN_Y -11
+#define HUB_CLOCK_Y 10
 #define HUB_DROP 44      /* easier to hit than it looks */
 #define SLICE_RADIUS 262 /* past the display even in the middle of a side */
 #define GAP 4
@@ -24,23 +28,31 @@
 #define LIFE_RADIUS 106
 #define STEP_X 58        /* from the number to its - and + */
 #define NUMBER_Y 4       /* a little lower, away from the name */
-#define NOTE_Y 39
+#define NOTE_Y 31        /* between the number and what is at the edge */
 #define NOTE_TOP 25
+#define NOTE_END 48
 #define NAME_Y -34
-#define PAIR_X 87        /* with two per side */
-#define PAIR_Y 66
-#define PAIR_STEP_X 54
+#define PAIR_X 76        /* with two per side */
+#define PAIR_Y 60
+#define PAIR_STEP_X 44
+#define STEP_REACH 22    /* a finger this near to - or + never means the edge */
 #define ARROW_RADIUS 167
-#define ARROW_PAIR_Y 22  /* with two per side, between the name and the + */
 #define ARROW_REACH 30   /* a finger this near means the arrow */
-#define ARROW_CORNER 37  /* degrees to the left of who reads, when its place is taken */
-#define ARROW_CORNER_REACH 26
-#define ARROW_CORNER_FROM 148  /* nearer to the centre is the "-", often tapped fast */
-#define MARKS_END 156    /* what is nearer to the centre belongs to the marks */
+#define BAND_WIDTH 29    /* at the edge: the counters */
+#define BAND_TEXT 163    /* free of the white rim */
+#define BAND_FROM 147    /* nearer to the centre is the "-", often tapped fast */
+#define BAND_NEAR 133    /* below the number there is nothing else to hit */
+#define BAND_HALF_MAX 60 /* degrees to each side; more would be hard to read */
+#define ARROW_TILE 14    /* degrees of the band that belong to the arrow */
+#define MORE_TILE 11     /* and to how many more counters there are */
+#define TILE_PAD 6       /* free around the text of each part */
+#define TILE_MORE 0xFE
 #define TAP_NUMBER 30    /* half of the area that belongs to the number */
-#define TAP_AROUND 8     /* a finger this near to the marks still hits them */
+#define TAP_AROUND 8     /* a finger this near to the words still hits them */
 #define DRAG_MIN 24
 #define DRAG_WIDTH 8
+#define CHANGE_PAD 9     /* around what changed, beside its text */
+#define CHANGE_END -18   /* below this it is the number */
 #define HELD_GAP 15      /* from the name to the crown and to the gate */
 #define HELD_REACH 22
 #define HOLD_AMOUNT 10
@@ -106,18 +118,74 @@ static int note_inwards(life_places_t places, int player)
     return (life_spot(places, player).x < 0) == (life_facing(places, player) == 0) ? 14 : -14;
 }
 
+/* What is at the edge goes from left, for who reads it, against the clock. */
+typedef struct { int left, width, tiles; } band_t;
+
+static bool two_per_side(life_places_t places) { return places.players == 4 && places.pairs; }
+
+static int band_half(life_places_t places) { return LV_MIN(180 / places.players, BAND_HALF_MAX) - 1; }
+
+/* The arrow is at the left of who reads; with two per side, away from the neighbour. */
+static bool arrow_at_right(life_places_t places, int player)
+{
+    return two_per_side(places) && slice_center(places, player) % 360 < life_facing(places, player) + 90;
+}
+
+static band_t band_of(life_places_t places, int player)
+{
+    int half = band_half(places);
+    int left = slice_center(places, player) % 360 + half - (arrow_at_right(places, player) ? 0 : ARROW_TILE);
+
+    return (band_t){.left = left, .width = 2 * half - ARROW_TILE, .tiles = places.players == 4 ? 3 : 4};
+}
+
+static int tiles_of(const life_app_t *app, int player)
+{
+    int count = 0;
+
+    while (count < LIFE_TILES_MAX && app->seat_band[player][count] != 0) count++;
+    return count;
+}
+
+/* Where a part begins; the one after the last is where the band ends. Damage
+ * from a commander also says from whom, so it gets half as much again. */
+static int tile_edge(const life_app_t *app, int player, int tile)
+{
+    const band_t band = band_of(life_places(app), player);
+    const uint8_t *shown = app->seat_band[player];
+    int count = tiles_of(app, player);
+    int width = band.width;
+    int before = 0, all = 0;
+
+    if (tile == count) return band.left - band.width;
+    if (shown[count - 1] == TILE_MORE) {
+        width -= MORE_TILE;
+        count--;
+    }
+    for (int i = 0; i < count; i++) {
+        int weight = shown[i] < LIFE_POISON ? 3 : 2;
+        all += weight;
+        if (i < tile) before += weight;
+    }
+    return band.left - width * before / all;
+}
+
+static bool arrow_in_band(const life_app_t *app, int player) { return app->seat_band[player][0] != 0; }
+
 static int arrow_angle(const life_app_t *app, int player)
 {
-    return slice_center(life_places(app), player) + (app->seat_corner[player] ? ARROW_CORNER : 0);
+    const life_places_t places = life_places(app);
+    int center = slice_center(places, player) % 360;
+
+    int turn = band_half(places) - ARROW_TILE / 2;
+
+    if (!arrow_in_band(app, player)) return center;
+    return whole_turn(center + (arrow_at_right(places, player) ? -turn : turn));
 }
 
 static spot_t arrow_spot(const life_app_t *app, int player)
 {
-    const life_places_t places = life_places(app);
-    spot_t number = life_spot(places, player);
-
-    if (places.players != 4 || !places.pairs) return along(arrow_angle(app, player), ARROW_RADIUS);
-    return (spot_t){number.x < 0 ? -ARROW_RADIUS : ARROW_RADIUS, number.y < 0 ? -ARROW_PAIR_Y : ARROW_PAIR_Y};
+    return along(arrow_angle(app, player), ARROW_RADIUS);
 }
 
 /* The two that only one player can hold: one on each side of the name. */
@@ -126,15 +194,57 @@ static const struct { life_what_t what; const char *icon; uint32_t color; } held
     {LIFE_INITIATIVE, AR_ICON_GATE, 0x4FC3F7},
 };
 
+/* Half the width of the name, or of what changed when that is in its place. */
+static int name_half(const life_app_t *app, int player)
+{
+    bool changed = life_move_change(app, player) != 0 && app->seat_change[player] != NULL;
+    const char *text = changed ? lv_label_get_text(app->seat_change[player]) : life_seat_short(app, player);
+    lv_point_t size;
+
+    lv_text_get_size(&size, text, changed ? &ar_icons_16 : &ar_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x / 2 + (changed ? CHANGE_PAD : 0);
+}
+
+/* With two per side, what changed makes room for the crown and the gate, or the
+ * centre would hide one of them. */
+static int change_side(const life_app_t *app, int player)
+{
+    const life_state_t *now = &app->game.now;
+    bool holds = life_get(now, player, held[0].what) || life_get(now, player, held[1].what);
+
+    return holds && life_move_change(app, player) != 0 ? -note_inwards(life_places(app), player) : 0;
+}
+
 static spot_t held_spot(const life_app_t *app, int player, int which)
 {
     const life_places_t places = life_places(app);
-    lv_point_t name;
+    int away = name_half(app, player) + HELD_GAP;
 
-    lv_text_get_size(&name, life_seat_short(app, player), &ar_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int away = name.x / 2 + HELD_GAP;
     return beside(life_spot(places, player), life_facing(places, player),
-                  note_inwards(places, player) + (which == 0 ? -away : away), NAME_Y);
+                  change_side(app, player) + (which == 0 ? -away : away), NAME_Y);
+}
+
+/* The part of the edge under the finger: -1 for the arrow, or LIFE_NOWHERE. */
+#define LIFE_NOWHERE (-2)
+static int tile_at(const life_app_t *app, int player, spot_t point)
+{
+    const life_places_t places = life_places(app);
+    spot_t number = life_spot(places, player);
+    spot_t right = along(life_facing(places, player), 100);
+    int side = ((point.x - number.x) * right.x + (point.y - number.y) * right.y) / 100;
+    int from = LV_ABS(side) < TAP_NUMBER ? BAND_NEAR : BAND_FROM;
+    const band_t band = band_of(life_places(app), player);
+    int count = tiles_of(app, player);
+
+    if (count == 0 || point.x * point.x + point.y * point.y < from * from) return LIFE_NOWHERE;
+    int past = whole_turn(band.left - lv_atan2(point.y, point.x));
+    if (past < band.width) {
+        int tile = 0;
+        while (tile + 1 < count && past >= band.left - tile_edge(app, player, tile + 1)) tile++;
+        return tile;
+    }
+    bool on_arrow = arrow_at_right(places, player) ? past <= band.width + ARROW_TILE + 1 : past >= 360 - ARROW_TILE - 1;
+    return on_arrow ? -1 : LIFE_NOWHERE;
 }
 
 /* What this player has under the finger, or LIFE_TOTAL. */
@@ -177,6 +287,38 @@ static lv_point_precise_t on_display(const lv_area_t *area, spot_t spot)
     return (lv_point_precise_t){area->x1 + CENTER + spot.x, area->y1 + CENTER + spot.y};
 }
 
+static lv_color_t tile_color(const life_app_t *app, int player, uint8_t shown)
+{
+    lv_color_t color = shown == TILE_MORE ? lv_color_hex(AR_COLOR_TEXT) : life_mark_color(app, (life_what_t)shown);
+    return app->seat_look[player] == LOOK_OUT ? lv_color_mix(color, lv_color_black(), LV_OPA_40) : color;
+}
+
+static void draw_band(lv_layer_t *layer, const life_app_t *app, int player, lv_point_t center)
+{
+    const band_t band = band_of(life_places(app), player);
+    int count = tiles_of(app, player);
+    lv_draw_arc_dsc_t arc;
+
+    if (count == 0) return;
+    lv_draw_arc_dsc_init(&arc);
+    arc.center = center;
+    arc.radius = CENTER;
+    /* Black under everything: it is what separates one from the other. */
+    arc.color = lv_color_black();
+    arc.width = BAND_WIDTH + 2;
+    arc.start_angle = whole_turn(band.left - band.width - 1);
+    arc.end_angle = whole_turn(band.left + 1);
+    lv_draw_arc(layer, &arc);
+    arc.width = BAND_WIDTH;
+    for (int tile = 0; tile < count; tile++) {
+        uint8_t shown = app->seat_band[player][tile];
+        arc.color = tile_color(app, player, shown);
+        arc.start_angle = whole_turn(tile_edge(app, player, tile + 1) + (tile + 1 < count ? 1 : 0));
+        arc.end_angle = whole_turn(tile_edge(app, player, tile));
+        lv_draw_arc(layer, &arc);
+    }
+}
+
 static void on_draw(lv_event_t *event)
 {
     const life_app_t *app = ar_app_data(lv_event_get_user_data(event));
@@ -210,13 +352,14 @@ static void on_draw(lv_event_t *event)
         edge.p2 = on_display(&area, along(slice_center(places, i) + 360 - width / 2, SLICE_RADIUS));
         lv_draw_line(layer, &edge);
     }
+    for (int i = 0; i < places.players; i++) draw_band(layer, app, i, (lv_point_t){area.x1 + CENTER, area.y1 + CENTER});
     edge.color = lv_color_white();
     edge.opa = LV_OPA_80;
     edge.width = 3;
     edge.round_start = edge.round_end = true;
     for (int i = 0; i < places.players; i++) {
         spot_t arrow = arrow_spot(app, i);
-        int face = life_facing(places, i) + (app->seat_corner[i] ? ARROW_CORNER : 0);
+        int face = arrow_angle(app, i) + 270;
         for (int side = -1; side <= 1; side += 2) {
             edge.p1 = on_display(&area, beside(arrow, face, 0, -5));
             edge.p2 = on_display(&area, beside(arrow, face, side * 9, 4));
@@ -238,15 +381,80 @@ static void on_draw(lv_event_t *event)
     }
 }
 
-/* What changed is also the button that takes it back. */
-static void show_undo(lv_obj_t *label, const char *text)
+/* What changed is also the button that takes it back. It has the place of the
+ * name for a moment, so that the counters stay where they are. */
+static void show_change(life_app_t *app, int player, int change)
 {
-    life_show_words(label, text, &ar_icons_16);
-    lv_obj_set_style_bg_color(label, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(label, LV_OPA_80, 0);
-    lv_obj_set_style_radius(label, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(label, 12, 0);
-    lv_obj_set_style_pad_ver(label, 5, 0);
+    char text[16] = "";
+
+    if (change != 0) lv_snprintf(text, sizeof(text), AR_ICON_UNDO " %+d", change);
+    life_set_text(app->seat_change[player], text);
+    lv_obj_set_hidden(app->seat_change[player], change == 0);
+    const life_places_t places = life_places(app);
+    spot_t middle = beside(life_spot(places, player), life_facing(places, player), change_side(app, player), NAME_Y);
+    lv_obj_align(app->seat_change[player], LV_ALIGN_CENTER, middle.x, middle.y);
+    lv_obj_set_hidden(app->seat_name[player], change != 0);
+    for (int which = 0; which < 2; which++) {
+        spot_t spot = held_spot(app, player, which);
+        lv_obj_align(app->seat_held[player][which], LV_ALIGN_CENTER, spot.x, spot.y);
+    }
+}
+
+static void show_band(life_app_t *app, int player)
+{
+    const band_t band = band_of(life_places(app), player);
+    life_what_t marks[LIFE_TILES_MAX];
+    uint8_t shown[LIFE_TILES_MAX] = {0};
+    int all = life_shown_marks(app, player, marks, band.tiles);
+    int count = LV_MIN(all, band.tiles);
+
+    for (int tile = 0; tile < count; tile++) shown[tile] = (uint8_t)marks[tile];
+    if (all > band.tiles) shown[count++] = TILE_MORE;
+    if (memcmp(shown, app->seat_band[player], sizeof(shown)) != 0) {
+        memcpy(app->seat_band[player], shown, sizeof(shown));
+        lv_obj_invalidate(app->table);
+    }
+    for (int tile = 0; tile < LIFE_TILES_MAX; tile++) {
+        lv_obj_t *label = app->seat_tile[player][tile];
+        char text[24];
+
+        lv_obj_set_hidden(label, tile >= count);
+        if (tile >= count) {
+            life_set_text(label, "");
+            continue;
+        }
+        if (shown[tile] == TILE_MORE) lv_snprintf(text, sizeof(text), "+%d", all - band.tiles);
+        else life_mark_text(app, player, (life_what_t)shown[tile], true, text, sizeof(text));
+        if (shown[tile] < LIFE_POISON) {
+            /* Wide letters and two digits do not fit beside the icon in a small part. */
+            int room = (tile_edge(app, player, tile) - tile_edge(app, player, tile + 1)) * BAND_TEXT * 157 / (90 * 100);
+            lv_point_t wide;
+            lv_text_get_size(&wide, text, &ar_icons_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (wide.x > room - TILE_PAD) life_mark_text(app, player, (life_what_t)shown[tile], false, text, sizeof(text));
+        }
+        life_set_text(label, text);
+        int angle = whole_turn((tile_edge(app, player, tile) + tile_edge(app, player, tile + 1)) / 2);
+        spot_t spot = along(angle, BAND_TEXT);
+        lv_obj_align(label, LV_ALIGN_CENTER, spot.x, spot.y);
+        lv_obj_set_style_transform_rotation(label, whole_turn(angle + 270) * 10, 0);
+        bool dark = app->seat_look[player] == LOOK_OUT;
+        lv_obj_set_style_text_color(label, dark ? lv_color_white() : lv_color_black(), 0);
+    }
+}
+
+/* The centre is read by whose turn it is. */
+static void turn_hub(life_app_t *app, int player)
+{
+    lv_obj_t *const labels[] = {app->hub_turn, app->hub_clock};
+    static const int down[] = {HUB_TURN_Y, HUB_CLOCK_Y};
+    int face = life_facing(life_places(app), player);
+
+    for (int i = 0; i < 2; i++) {
+        spot_t spot = beside((spot_t){0, 0}, face, 0, down[i]);
+        lv_obj_align(labels[i], LV_ALIGN_CENTER, spot.x, spot.y);
+        lv_obj_set_style_transform_rotation(labels[i], face * 10, 0);
+    }
+    lv_obj_set_style_border_color(app->hub, life_text_color(app, player), 0);
 }
 
 void life_table_refresh(life_app_t *app)
@@ -260,30 +468,20 @@ void life_table_refresh(life_app_t *app)
         bool out = life_outcome(now, i) != LIFE_ALIVE;
         bool target = app->drag_to == i || (app->drag_to == LIFE_PLAYERS_MAX && i != app->player);
         look_t look = target || (i == lit && !out) ? LOOK_LIT : out ? LOOK_OUT : LOOK_NORMAL;
-        int change = life_move_change(app, i);
-        char text[16];
-
         if (look != app->seat_look[i]) {
             app->seat_look[i] = (uint8_t)look;
             lv_obj_set_style_text_color(app->seat_life[i], lv_color_hex(look == LOOK_OUT ? AR_COLOR_DISABLED : AR_COLOR_TEXT), 0);
             lv_obj_invalidate(app->table);
         }
-        life_what_t mark;
-        /* With two per side the arrow has a place of its own. */
-        bool corner = !(now->players == 4 && now->pairs) && (change != 0 || life_shown_marks(app, i, &mark, 1) > 0);
-        if (corner != app->seat_corner[i]) {
-            app->seat_corner[i] = corner;
-            lv_obj_invalidate(app->table);
-        }
+        show_change(app, i, life_move_change(app, i));
+        show_band(app, i);
         life_set_number(app->seat_life[i], now->life[i]);
-        lv_snprintf(text, sizeof(text), AR_ICON_UNDO " %+d", change);
-        if (change != 0) show_undo(app->seat_note[i], text);
-        else if (app->begins_left_ms > 0 && i == now->first_player) life_show_words(app->seat_note[i], "Começa", &ar_font_16);
+        if (app->begins_left_ms > 0 && i == now->first_player) life_show_words(app->seat_note[i], "Começa", &ar_font_16);
         else if (app->begins_left_ms > 0) life_show_words(app->seat_note[i], "Eu começo", &ar_font_16);
         else if (app->passed_left_ms > 0 && i == now->turn_player) life_show_words(app->seat_note[i], "Sua vez", &ar_font_16);
         else if (out) life_show_words(app->seat_note[i], "Derrotado", &ar_font_16);
         else if (life_winner(now) == i) life_show_words(app->seat_note[i], "Venceu", &ar_font_16);
-        else life_show_marks(app, app->seat_note[i], i, 2);
+        else life_show_words(app->seat_note[i], "", &ar_font_16);
         for (int which = 0; which < 2; which++) {
             bool has = life_get(now, i, held[which].what) && app->carried != held[which].what;
             lv_obj_set_hidden(app->seat_held[i][which], !has);
@@ -294,7 +492,8 @@ void life_table_refresh(life_app_t *app)
     else lv_snprintf(turn, sizeof(turn), "%d " AR_ICON_NEXT, now->turn);
     life_set_text(app->hub_turn, turn);
     life_table_refresh_clock(app);
-    lv_obj_set_style_border_color(app->hub, life_text_color(app, now->turn_player), 0);
+    /* During the draw it goes around too, or it would tell the result before. */
+    turn_hub(app, app->spin_left > 0 ? lit : now->turn_player);
 }
 
 void life_table_refresh_clock(life_app_t *app)
@@ -328,39 +527,22 @@ static place_t place_at(const life_app_t *app, int player, spot_t point)
     spot_t below = along(life_facing(places, player) + 90, 100);
     int down = ((point.x - number.x) * below.x + (point.y - number.y) * below.y) / 100;
     int dx = point.x - arrow.x, dy = point.y - arrow.y;
-    int away = point.x * point.x + point.y * point.y;
-    bool at_edge = away >= MARKS_END * MARKS_END;
-    bool corner = app->seat_corner[player];
-    int arrow_reach = corner ? ARROW_CORNER_REACH : ARROW_REACH;
-    bool on_arrow = dx * dx + dy * dy < arrow_reach * arrow_reach && (!corner || away >= ARROW_CORNER_FROM * ARROW_CORNER_FROM);
-    life_what_t mark;
-    /* What is beside the marks belongs to - and +. */
-    int reach = LV_MAX(lv_obj_get_width(app->seat_note[player]) / 2 + TAP_AROUND, TAP_NUMBER);
-    bool on_note = down > NOTE_TOP && LV_ABS(side - note_inwards(places, player)) < reach;
-    bool on_marks = on_note && life_shown_marks(app, player, &mark, 1) > 0;
+    int tile = tile_at(app, player, point);
+    int step = LV_ABS(side) - (two_per_side(places) ? PAIR_STEP_X : STEP_X);
 
-    if (on_note && life_move_change(app, player) != 0) return ON_CHANGE;
-    if (on_note && !at_edge && app->begins_left_ms > 0) return ON_PLAYER;
-    if (on_marks && !at_edge) return ON_MARKS;
-    if (on_arrow) return ON_ARROW;
-    if (on_marks) return ON_MARKS;
+    if (step * step + (down - NUMBER_Y) * (down - NUMBER_Y) < STEP_REACH * STEP_REACH) return side < 0 ? ON_MINUS : ON_PLUS;
+    if (tile == -1) return ON_ARROW;
+    if (tile >= 0) return ON_MARKS;
+    if (life_move_change(app, player) != 0 && down < CHANGE_END &&
+        LV_ABS(side - change_side(app, player)) < name_half(app, player) + TAP_AROUND) return ON_CHANGE;
+    /* What is beside the words belongs to - and +, and what is past them to the arrow. */
+    int reach = LV_MAX(lv_obj_get_width(app->seat_note[player]) / 2 + TAP_AROUND, TAP_NUMBER);
+    if (app->begins_left_ms > 0 && down > NOTE_TOP && down < NOTE_END && LV_ABS(side - note_inwards(places, player)) < reach) return ON_PLAYER;
+    if (!arrow_in_band(app, player) && dx * dx + dy * dy < ARROW_REACH * ARROW_REACH) return ON_ARROW;
     if (held_at(app, player, point) != LIFE_TOTAL) return ON_PLAYER;
     if (side < -TAP_NUMBER) return ON_MINUS;
     if (side > TAP_NUMBER) return ON_PLUS;
     return ON_PLAYER;
-}
-
-/* Which of the two marks on the table is under the finger. */
-static life_what_t mark_at(const life_app_t *app, int player, spot_t point)
-{
-    const life_places_t places = life_places(app);
-    spot_t number = life_spot(places, player);
-    spot_t right = along(life_facing(places, player), 100);
-    int side = ((point.x - number.x) * right.x + (point.y - number.y) * right.y) / 100 - note_inwards(places, player);
-    life_what_t marks[2];
-    int count = life_shown_marks(app, player, marks, 2);
-
-    return marks[count > 1 && side > 0 ? 1 : 0];
 }
 
 static void on_tap(ar_app_context_t *context, spot_t point)
@@ -411,8 +593,9 @@ static void on_hold(ar_app_context_t *context, spot_t point)
     }
     lv_indev_wait_release(lv_indev_active());
     if (place == ON_MARKS) {
-        app->adjusted = mark_at(app, app->player, point);
-        life_open_page(context, PAGE_ADJUST);
+        uint8_t shown = app->seat_band[app->player][tile_at(app, app->player, point)];
+        if (shown != TILE_MORE) app->adjusted = (life_what_t)shown;
+        life_open_page(context, shown == TILE_MORE ? PAGE_MARKS : PAGE_ADJUST);
         return;
     }
     life_open_page(context, PAGE_PLAYER);
@@ -633,10 +816,20 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
         int step = pairs ? PAIR_STEP_X : STEP_X;
         int inwards = note_inwards(places, i);
         app->seat_look[i] = LOOK_NORMAL;
-        app->seat_corner[i] = false;
+        memset(app->seat_band[i], 0, sizeof(app->seat_band[i]));
         app->seat_life[i] = add_label(app->table, "", &ar_font_44, beside(number, face, 0, NUMBER_Y), face);
-        app->seat_note[i] = add_label(app->table, "", &ar_font_16, beside(number, face, inwards, NOTE_Y), face);
-        add_label(app->table, life_seat_short(app, i), &ar_font_16, beside(number, face, inwards, NAME_Y), face);
+        app->seat_note[i] = add_label(app->table, "", &ar_font_16, beside(number, face, inwards * 3 / 2, NOTE_Y), face);
+        app->seat_name[i] = add_label(app->table, life_seat_short(app, i), &ar_font_16, beside(number, face, 0, NAME_Y), face);
+        app->seat_change[i] = add_label(app->table, "", &ar_icons_16, beside(number, face, 0, NAME_Y), face);
+        /* Dark, but still of this player. */
+        lv_obj_set_style_bg_color(app->seat_change[i], lv_color_mix(life_seat_color(app, i), lv_color_black(), LV_OPA_30), 0);
+        lv_obj_set_style_bg_opa(app->seat_change[i], LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(app->seat_change[i], 7, 0);
+        lv_obj_set_style_pad_hor(app->seat_change[i], CHANGE_PAD, 0);
+        lv_obj_set_style_pad_ver(app->seat_change[i], 4, 0);
+        lv_obj_set_hidden(app->seat_change[i], true);
+        /* Turned by a little at least, to have the middle as the pivot. */
+        for (int tile = 0; tile < LIFE_TILES_MAX; tile++) app->seat_tile[i][tile] = add_label(app->table, "", &ar_icons_16, number, 1);
         for (int which = 0; which < 2; which++) {
             app->seat_held[i][which] = add_label(app->table, held[which].icon, &ar_icons_16, held_spot(app, i, which), face);
             lv_obj_set_style_text_color(app->seat_held[i][which], lv_color_hex(held[which].color), 0);
@@ -649,10 +842,8 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
     lv_obj_set_style_border_width(app->hub, 5, 0);
     lv_obj_set_clickable(app->hub, true);
     lv_obj_add_event_cb(app->hub, on_hub, LV_EVENT_ALL, context);
-    app->hub_turn = ar_ui_label(app->hub, "", &ar_icons_16, AR_COLOR_TEXT);
-    lv_obj_align(app->hub_turn, LV_ALIGN_CENTER, 0, -11);
-    app->hub_clock = ar_ui_label(app->hub, "", &ar_font_16, AR_COLOR_MUTED);
-    lv_obj_align(app->hub_clock, LV_ALIGN_CENTER, 0, 10);
+    app->hub_turn = add_label(app->hub, "", &ar_icons_16, (spot_t){0, HUB_TURN_Y}, 1);
+    app->hub_clock = add_label(app->hub, "", &ar_font_16, (spot_t){0, HUB_CLOCK_Y}, 1);
     app->drag_line = lv_line_create(app->table);
     lv_obj_set_style_line_color(app->drag_line, lv_color_white(), 0);
     lv_obj_set_style_line_opa(app->drag_line, LV_OPA_80, 0);
