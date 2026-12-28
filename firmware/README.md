@@ -18,6 +18,8 @@ Para ver a Home cheia, com apps de mentira: `firmware/build-sim/arrudeia_studio 
 
 No simulador, o mouse é o dedo, e a roda do mouse ou as setas são o encoder.
 
+Para entrar com o simulador na sala de uma placa, conecte antes o computador à rede `Arrudeia-XXXX` que ela abre; a senha é o código da sala. Nessa rede não há internet.
+
 | Gesto | Efeito |
 |---|---|
 | Girar | Escolhe, ou muda o valor. Na Home, mostra o nome do app |
@@ -36,9 +38,9 @@ Sem uso, a tela escurece e apaga depois de 1 minuto. O primeiro toque ou giro s�
 
 `main/app_flags.h` diz quais apps aparecem: 1 mostra, 0 deixa fora do firmware. Depois de mudar, é só gravar de novo. Hoje **Ar** e **Demo** estão desligados.
 
-O app **Dados** joga uma moeda ou um dado de 4 a 20 lados, no meio dos anéis de luz da abertura: girar troca, e tocar joga.
+O app **Dados** joga uma moeda ou um dado de 4 a 20 lados, em 3D, no meio dos anéis de luz da abertura: girar troca, e tocar joga. É a peça comum `ar_dice`, que o **Vida** também abre pelo menu, sem sair da partida.
 
-O app **Vida** conta a vida de 1 a 4 jogadores. Na mesa, − e + mudam 1 ponto, e segurar muda de 10 em 10; tocar em um jogador o acende e girar muda a vida dele; tocar de novo ou segurar o número abre o jogador, com contadores, ataque, nome, cor e deck. Essa tela vira para o lado do jogador. Arrastar de um jogador a outro ataca. Tocar nos ícones ou no "..." mostra os contadores daquele jogador. O centro abre o menu, virado para quem está na vez; puxar o centro para um lado abre o menu virado para lá, e segurar o centro passa a vez. O menu tem o resumo da partida. Sair pergunta se a partida continua depois ou se encerra. A partida continua depois de desligar.
+O app **Vida** conta a vida de 1 a 4 jogadores. Na mesa, − e + mudam 1 ponto, e segurar muda de 10 em 10; tocar em um jogador o acende e girar muda a vida dele; segurar o número abre o jogador, com contadores, ataque, nome, cor e deck. Essa tela vira para o lado do jogador. Arrastar de um jogador a outro ataca. Tocar nos ícones ou no "..." mostra os contadores daquele jogador. Tocar no centro passa a vez; segurar abre o menu, virado para quem está na vez, e puxar o centro para um lado abre o menu virado para lá. Tocar na mudança que aparece na mesa desfaz a jogada, e tocar na vida grande abre um teclado para escrever o valor. O menu tem o resumo da partida, com as 10 últimas partidas, e "Fim", que mostra o vencedor. Sair pergunta se a partida continua depois ou se encerra. A partida continua depois de desligar.
 
 O app **Relógio** recebe a hora da internet quando há Wi-Fi, ou à mão: toque na tela para acertar. A hora se perde ao desligar.
 

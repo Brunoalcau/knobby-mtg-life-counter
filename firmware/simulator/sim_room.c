@@ -4,8 +4,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -15,9 +17,17 @@
  * computer itself, so nobody on the network can reach them. The code is checked
  * by the host; on a board, that is up to the Wi-Fi network of the room.
  *
- * On the wire: the code, one byte of answer, then messages after their size. */
+ * On the wire: the code, one byte of answer, then messages after their size.
+ *
+ * A guest can also join the room of a real board, once the person has put the
+ * computer in the Wi-Fi network of that room. The network already asked for the
+ * code, so it is not sent, and a size of 0 is a heartbeat: see room.c there. */
 
 #define RETRY_MS 500
+#define BOARD_NETWORK 0xC0A80400u  /* 192.168.4.0/24, where the board is .1 */
+#define BOARD_CONNECT_MS 1000
+#define BOARD_HEARTBEAT_MS 1000
+#define BOARD_SILENCE_MS 3500
 #define ANSWER_YES 'Y'
 #define ANSWER_NO 'N'
 #define ANSWER_FULL 'F'
@@ -28,10 +38,15 @@
 
 bool sim_room_supported = true;
 uint16_t sim_room_port = 4080;
+bool sim_room_finds_boards;
+uint32_t sim_room_board;
 
 typedef struct {
     int socket;  /* -1: none */
     bool admitted;
+    bool board;  /* the other side is a real one */
+    uint32_t heard_at;
+    uint32_t said_at;
     uint8_t in[4 * (AR_ROOM_MESSAGE_MAX + 1)];
     size_t used;
 } link_t;
@@ -74,7 +89,7 @@ static void drop(int place)
 static void begin(int place, int connection)
 {
     set_up(connection);
-    links[place] = (link_t){.socket = connection};
+    links[place] = (link_t){.socket = connection, .heard_at = sim_now_ms, .said_at = sim_now_ms};
 }
 
 static void take_out(link_t *link, size_t size)
@@ -83,8 +98,53 @@ static void take_out(link_t *link, size_t size)
     memmove(link->in, link->in + size, link->used);
 }
 
+/* 0 when the computer is not in the network of a board. */
+static uint32_t find_board(void)
+{
+    struct ifaddrs *all;
+    uint32_t found = sim_room_board;
+
+    if (found != 0 || !sim_room_finds_boards || getifaddrs(&all) != 0) return found;
+    for (const struct ifaddrs *one = all; one != NULL; one = one->ifa_next) {
+        if (one->ifa_addr == NULL || one->ifa_addr->sa_family != AF_INET) continue;
+        uint32_t own = ntohl(((const struct sockaddr_in *)one->ifa_addr)->sin_addr.s_addr);
+        if ((own & 0xFFFFFF00u) == BOARD_NETWORK) found = htonl(BOARD_NETWORK | 1);
+    }
+    freeifaddrs(all);
+    return found;
+}
+
+static bool call_board(uint32_t address)
+{
+    const struct sockaddr_in board = {.sin_family = AF_INET, .sin_port = htons(sim_room_port), .sin_addr.s_addr = address};
+    int connection = socket(AF_INET, SOCK_STREAM, 0);
+    int problem = 0;
+    socklen_t size = sizeof(problem);
+
+    if (connection < 0) return false;
+    set_up(connection);
+    if (connect(connection, (const struct sockaddr *)&board, sizeof(board)) != 0) {
+        struct pollfd wait = {.fd = connection, .events = POLLOUT};
+        if (errno != EINPROGRESS || poll(&wait, 1, BOARD_CONNECT_MS) != 1 ||
+            getsockopt(connection, SOL_SOCKET, SO_ERROR, &problem, &size) != 0 || problem != 0) {
+            close(connection);
+            return false;
+        }
+    }
+    begin(0, connection);
+    links[0].board = true;
+    return true;
+}
+
 static void call_host(void)
 {
+    uint32_t board = find_board();
+    if (board != 0) {
+        bool called = call_board(board);
+        tried_at = sim_now_ms;
+        if (!called && status.state == AR_ROOM_JOINING) status.state = AR_ROOM_NOT_FOUND;
+        return;
+    }
     const struct sockaddr_in host = here();
     int connection = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -161,9 +221,25 @@ static void hear(int place)
             break;
         }
         link->used += (size_t)count;
+        link->heard_at = sim_now_ms;
         if (link->admitted) continue;
         if (hosting() && link->used >= AR_ROOM_CODE_DIGITS) check_code(place);
         else if (!hosting()) hear_answer();
+    }
+}
+
+/* Out of reach, a board only goes silent. */
+static void keep_board(void)
+{
+    link_t *link = &links[0];
+
+    if (link->socket < 0 || !link->board) return;
+    if (sim_now_ms - link->heard_at >= BOARD_SILENCE_MS && link->used < sizeof(link->in)) {
+        if (status.state == AR_ROOM_JOINING) status.state = AR_ROOM_FAILED;
+        drop(0);
+    } else if (link->admitted && sim_now_ms - link->said_at >= BOARD_HEARTBEAT_MS) {
+        link->said_at = sim_now_ms;
+        if (send(link->socket, &(uint8_t){0}, 1, MSG_NOSIGNAL) != 1) drop(0);
     }
 }
 
@@ -176,6 +252,7 @@ static void work(void)
     }
     if (status.state == AR_ROOM_LOST && links[0].socket < 0 && links[0].used == 0 && sim_now_ms - tried_at >= RETRY_MS) call_host();
     if (status.state == AR_ROOM_JOINING || status.state == AR_ROOM_JOINED || status.state == AR_ROOM_LOST) hear(0);
+    keep_board();
 }
 
 bool ar_hal_room_available(void) { return sim_room_supported; }
@@ -252,6 +329,8 @@ size_t ar_hal_room_receive(int *place, void *message)
     for (int i = 0; i < AR_ROOM_GUESTS_MAX; i++) {
         link_t *link = &links[i];
         if (!link->admitted || link->used == 0) continue;
+        while (link->board && link->used > 0 && link->in[0] == 0) take_out(link, 1);  /* heartbeats */
+        if (link->used == 0) continue;
         size_t size = link->in[0];
         if (size < 1 || size > AR_ROOM_MESSAGE_MAX) {  /* not one of ours */
             link->used = 0;

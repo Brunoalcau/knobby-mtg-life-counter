@@ -12,6 +12,7 @@
 #define AR_RINGS_SIZE 360
 #define AR_RINGS_FULL 1024     /* a whole turn, and a ring that is all open */
 #define AR_RINGS_AS_DRAWN 256  /* the usual light */
+#define AR_RINGS_MIDDLE 174    /* across the empty middle, in pixels */
 
 typedef enum {
     AR_RING_METER,  /* from 88 px of the centre; inside it is empty */
@@ -40,3 +41,6 @@ typedef struct {
  * calls goes on without the rings. Does not take touches. */
 lv_obj_t *ar_rings_create(lv_obj_t *parent);
 void ar_rings_draw(lv_obj_t *rings, const ar_ring_t groups[AR_RING_GROUPS], const ar_ring_wave_t *waves, int wave_count);
+/* After ar_rings_draw: fills the middle with AR_RINGS_MIDDLE lines of as many
+ * pixels, each 0 to 255, in the colours of the rings. The corners are not used. */
+void ar_rings_draw_middle(lv_obj_t *rings, const uint8_t *light);

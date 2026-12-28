@@ -8,11 +8,15 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 /* 15k over 10k, from the vendor's board file. */
 #define DIVIDER_NUMERATOR 25
 #define DIVIDER_DENOMINATOR 10
 #define SAMPLES 8
+#define TASK_STACK 4096
+#define TASK_PRIORITY 1
 
 /* Read on the board: 4.45 V on battery and 5.45 V on the cable. The second is
  * the converter's own limit (5.44 to 5.48 V, calculated), not a voltage. */
@@ -23,6 +27,7 @@ static const char *TAG = "supply";
 static adc_oneshot_unit_handle_t converter;
 static adc_cali_handle_t calibration;
 static adc_channel_t channel;
+static volatile bool ready;
 
 static esp_err_t start(void)
 {
@@ -40,21 +45,31 @@ static esp_err_t start(void)
     return adc_cali_create_scheme_line_fitting(&scheme, &calibration);
 }
 
-bool supply_start(void)
+/* The driver calibrates the converter when it is opened. Measured on the board:
+ * 1.55 s, too long to hold the start. */
+static void start_task(void *arg)
 {
     esp_err_t err = start();
+    (void)arg;
+
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "voltage unavailable: %s", esp_err_to_name(err));
-        calibration = NULL;
+        board_part_started(AR_PART_BATTERY, false);
     }
-    return err == ESP_OK;
+    ready = err == ESP_OK;
+    vTaskDelete(NULL);
+}
+
+bool supply_start(void)
+{
+    return xTaskCreatePinnedToCore(start_task, "supply", TASK_STACK, NULL, TASK_PRIORITY, NULL, 1) == pdPASS;
 }
 
 int ar_hal_supply_millivolts(void)
 {
     int sum = 0;
 
-    if (calibration == NULL) return 0;
+    if (!ready) return 0;
     for (int i = 0; i < SAMPLES; i++) {
         int millivolts;
         if (adc_oneshot_get_calibrated_result(converter, calibration, channel, &millivolts) != ESP_OK) return 0;

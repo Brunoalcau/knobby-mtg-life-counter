@@ -13,6 +13,7 @@
 #include "app_clock.h"
 #include "app_demo.h"
 #include "app_dice.h"
+#include "app_life.h"
 #include "app_media.h"
 #include "apps.h"
 #include "ar_app.h"
@@ -147,7 +148,7 @@ static bool save_update_shots(const char *folder)
     run_for(1200);
     ok &= save(folder, "9-atualizacao-2-nova");
     tap_text("Baixar");
-    run_for(1700);
+    run_for(1800);
     ok &= save(folder, "9-atualizacao-3-baixando");
     sim_update_failure = AR_UPDATE_FAILURE_REFUSED;
     run_for(3000);
@@ -239,13 +240,30 @@ static bool save_life_shots(const char *folder)
     bool ok = true;
 
     run_for(2000);
-    turn(4);
-    tap(180, 318);
+    ok &= ar_app_open(&app_life);
+    run_for(300);
+    ok &= save(folder, "5-vida-00-como-vao-jogar");
+    tap_text("Só eu");
+    ok &= save(folder, "5-vida-00-so-eu");
+    tap_text("Continuar");
+    ok &= save(folder, "5-vida-01-nova-so-eu");
+    tap_text("Voltar");
+    tap_text("Todos\nneste");
+    tap_text("Continuar");
     ok &= save(folder, "5-vida-01-nova");
     sim_random = third_player;
-    tap_text("Começar");
+    tap_text("Continuar");
     ok &= save(folder, "5-vida-01-lugares");
-    tap_text("Um em\ncada ponta");
+    turn(1);
+    ok &= save(folder, "5-vida-33-lugares-girando");
+    run_for(400);
+    ok &= save(folder, "5-vida-34-lugares-girados");
+    turn(-1);
+    run_for(400);
+    tap_text("Um por vez");
+    ok &= save(folder, "5-vida-01-lugares-um-por-vez");
+    tap_text("Todos na mesa");
+    tap_text("Começar");
     run_for(2200);
     sim_random = NULL;
     ok &= save(folder, "5-vida-02-quem-comeca");
@@ -254,7 +272,7 @@ static bool save_life_shots(const char *folder)
     turn(-8);
     ok &= save(folder, "5-vida-03-mesa-giro");
     run_for(3000);
-    tap(180, 278);
+    hold_at(180, 278);
     ok &= save(folder, "5-vida-04-jogador");
     tap_text("Contad.");
     turn(7);
@@ -279,7 +297,7 @@ static bool save_life_shots(const char *folder)
     tap(80, 180);
     turn(80);
     run_for(3000);
-    tap(180, 180);
+    hold_at(180, 180);
     ok &= save(folder, "5-vida-09-menu");
     tap_text("Histórico");
     ok &= save(folder, "5-vida-10-historico");
@@ -289,13 +307,16 @@ static bool save_life_shots(const char *folder)
     ok &= save(folder, "5-vida-11-mana");
     tap_text("Pronto");
     ok &= save(folder, "5-vida-12-mesa-em-jogo");
-    tap(180, 180);
+    hold_at(180, 180);
     tap_text("Lugares");
-    tap_text("Dois de\ncada lado");
+    tap_text("Um por lado");
+    ok &= save(folder, "5-vida-39-lugares-dois-por-lado");
+    tap_text("Pronto");
     ok &= save(folder, "5-vida-13-dois-por-lado");
-    tap(180, 180);
+    hold_at(180, 180);
     tap_text("Lugares");
-    tap_text("Um em\ncada ponta");
+    tap_text("Dois por lado");
+    tap_text("Pronto");
     hold_at(180, 278);
     tap_text("Contad.");
     tap_text("Taxa");
@@ -360,23 +381,45 @@ static bool save_life_shots(const char *folder)
     ok &= save(folder, "5-vida-28-puxando");
     let_go();
     ok &= save(folder, "5-vida-29-menu-de-cima");
+    tap_text("Dados");
+    tap(180, 160);
+    run_for(1800);
+    ok &= save(folder, "5-vida-33-dados-de-cima");
+    tap_text("Mesa");
+    drag(180, 180, 180, 90);
+    let_go();
     tap_text("Mesa");
     drag(180, 180, 90, 180);
     let_go();
     ok &= save(folder, "5-vida-30-menu-da-esquerda");
     find_and_tap("Lugares");
     ok &= save(folder, "5-vida-31-lugares-da-esquerda");
-    tap_text("Voltar");
-    tap_text("Mesa");
+    tap_text("Pronto");
     drag(180, 180, 270, 180);
     let_go();
     ok &= save(folder, "5-vida-32-menu-da-direita");
-    tap_text("Mesa");
-    hold_at(180, 180);
+    find_and_tap("Lugares");
+    ok &= save(folder, "5-vida-40-lugares-em-jogo");
+    tap_text("Um por vez");
+    tap_text("Pronto");
+    ok &= save(folder, "5-vida-35-uma-vida");
+    tap_text("Passar");
+    ok &= save(folder, "5-vida-36-uma-vida-virada");
+    tap_text("BRU");
+    ok &= save(folder, "5-vida-37-outra-vida");
+    tap_text("Pronto");
+    tap_text(AR_ICON_LIST);
+    tap_text("Desfazer");
+    tap_text(AR_ICON_LIST);
+    find_and_tap("Lugares");
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    tap(180, 180);
+    ok &= save(folder, "5-vida-41-passou-a-vez");
     run_for(95000);
     tap(180, 180);  /* wakes the display */
     run_for(300);
-    tap(180, 180);
+    hold_at(180, 180);
     tap_text("Resumo");
     ok &= save(folder, "5-vida-27-resumo");
     tap_text("Pronto");
@@ -384,19 +427,74 @@ static bool save_life_shots(const char *folder)
     for (int players = 3; players >= 1; players--) {
         static const char *const counts[] = {"1", "2", "3"};
         char name[24];
-        if (players == 3) tap(180, 180);
+        if (players == 3) hold_at(180, 180);
         find_and_tap("Nova");
-        tap_text(counts[players - 1]);
+        tap_text(players > 1 ? "Todos\nneste" : "Só eu");
+        tap_text("Continuar");
+        if (players > 1) tap_text(counts[players - 1]);
         tap_text("20");
+        if (players > 1) tap_text("Continuar");
         tap_text("Começar");
         run_for(5000);
         snprintf(name, sizeof(name), "5-vida-14-com-%d", players);
         ok &= save(folder, name);
-        if (players > 1) tap(180, 180);
+        if (players > 1) hold_at(180, 180);
+        if (players == 3) {
+            find_and_tap("Lugares");
+            ok &= save(folder, "5-vida-38-lugares-com-3");
+            tap_text("Pronto");
+            hold_at(180, 180);
+        }
     }
-    tap_text("Menu");
+    tap_text(AR_ICON_LIST);
     find_and_tap("Sair");
     ok &= save(folder, "5-vida-28-sair");
+    tap_text("Voltar");
+    find_and_tap("Nova");
+    tap_text("Todos\nneste");
+    tap_text("Continuar");
+    tap_text("4");
+    tap_text("40");
+    tap_text("Continuar");
+    tap_text("Todos na mesa");
+    tap_text("Começar");
+    run_for(5000);
+    drag(180, 290, 180, 182);
+    let_go();
+    tap_text("Vínculo");
+    tap_text("Vínculo");
+    turn(2);
+    ok &= save(folder, "5-vida-42-dreno");
+    turn(37);
+    ok &= save(folder, "5-vida-43-letal");
+    turn(-45);
+    ok &= save(folder, "5-vida-44-cura");
+    turn(45);
+    tap_text("Aplicar");
+    ok &= save(folder, "5-vida-45-desfazer-na-mesa");
+    run_for(3000);
+    ok &= save(folder, "5-vida-46-venceu");
+    run_for(4000);
+    ok &= save(folder, "5-vida-47-fim");
+    tap_text("De novo");
+    run_for(5000);
+    hold_at(180, 180);
+    tap_text("Resumo");
+    ok &= save(folder, "5-vida-48-resumo");
+    tap_text("Partidas");
+    ok &= save(folder, "5-vida-49-partidas");
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    hold_at(180, 286);
+    tap_text("40");
+    tap_text("1");
+    tap_text("5");
+    ok &= save(folder, "5-vida-50-vida-exata");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    hold_at(180, 180);
+    find_and_tap("Sair");
     tap_text("Continuar depois");
     return ok;
 }
@@ -441,7 +539,7 @@ static int save_shots(const char *folder)
     tap(180, 160);
     for (int i = 0; i < 8; i++) {
         char name[24];
-        run_for(150);
+        run_for(160);
         snprintf(name, sizeof(name), "5-dados-rolando-%d", i);
         ok &= save(folder, name);
     }
@@ -449,13 +547,13 @@ static int save_shots(const char *folder)
     turn(4);
     for (int i = 0; i < 4; i++) {
         tap(180, 160);
-        run_for(1700);
+        run_for(1800);
     }
     ok &= save(folder, "5-dados-d20");
     for (int i = 0; i < 6; i++) {
         turn(1);
         tap(180, 160);
-        run_for(1700);
+        run_for(1800);
         char name[24];
         snprintf(name, sizeof(name), "5-dados-%d", i);
         ok &= save(folder, name);
@@ -503,7 +601,7 @@ static int save_shots(const char *folder)
         ar_hal_wifi_enable(false);
     }
     run_for(2000);
-    turn(7);
+    turn(ar_app_count() + 1);  /* the settings come after the apps */
     tap(180, 318);
     turn(1);
     ok &= save(folder, "6-ajustes");
@@ -767,7 +865,10 @@ int main(int argc, char **argv)
     if (!safe) apps_register();
     if (full) register_samples();
     ar_shell_start();
-    if (shots == NULL) return run_window();
+    if (shots == NULL) {
+        sim_room_finds_boards = true;
+        return run_window();
+    }
     if (safe) return save_safe_shots(shots);
     if (updated) return save_updated_shots(shots);
     return full ? save_full_shots(shots) : save_shots(shots);

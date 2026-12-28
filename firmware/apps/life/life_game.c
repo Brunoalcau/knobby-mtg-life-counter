@@ -160,9 +160,8 @@ void life_add(life_game_t *game, int player, life_what_t what, int amount)
     }
 }
 
-void life_attack(life_game_t *game, int from, unsigned targets, int amount, unsigned kind)
+static void attack(life_state_t *now, int from, unsigned targets, int amount, unsigned kind)
 {
-    life_state_t *now = &game->now;
     int hits = 0;
 
     for (int player = 0; player < now->players; player++) {
@@ -171,8 +170,29 @@ void life_attack(life_game_t *game, int from, unsigned targets, int amount, unsi
         if (kind & LIFE_ATTACK_POISON) add_count(&now->counters[player][0], amount);
         else add_life(now, player, -amount);
         if (kind & LIFE_ATTACK_COMMANDER) add_count(&now->commander[player][from], amount);
+        if (amount < 0 || (kind & LIFE_ATTACK_DRAIN)) continue;
+        if (now->monarch == player + 1) now->monarch = (uint8_t)(from + 1);
+        if (now->initiative == player + 1) now->initiative = (uint8_t)(from + 1);
     }
-    if (kind & LIFE_ATTACK_LIFELINK) add_life(now, from, amount * hits);
+    if (kind & LIFE_ATTACK_DRAIN) add_life(now, from, hits > 0 ? amount : 0);
+    else if (kind & LIFE_ATTACK_LIFELINK) add_life(now, from, amount * hits);
+}
+
+void life_attack(life_game_t *game, int from, unsigned targets, int amount, unsigned kind)
+{
+    attack(&game->now, from, targets, amount, kind);
+}
+
+unsigned life_attack_kills(const life_state_t *state, int from, unsigned targets, int amount, unsigned kind)
+{
+    life_state_t after = *state;
+    unsigned kills = 0;
+
+    attack(&after, from, targets, amount, kind);
+    for (int player = 0; player < after.players; player++) {
+        if (life_outcome(state, player) == LIFE_ALIVE && life_outcome(&after, player) != LIFE_ALIVE) kills |= 1u << player;
+    }
+    return kills;
 }
 
 void life_pass_turn(life_game_t *game)
@@ -207,6 +227,19 @@ life_outcome_t life_outcome(const life_state_t *state, int player)
     if (life_worst_commander(state, player) >= LIFE_COMMANDER_LETHAL) return LIFE_OUT_COMMANDER;
     if (life_get(state, player, LIFE_POISON) >= LIFE_POISON_LETHAL) return LIFE_OUT_POISON;
     return LIFE_ALIVE;
+}
+
+int life_winner(const life_state_t *state)
+{
+    int winner = -1;
+
+    if (state->players < 2) return -1;
+    for (int player = 0; player < state->players; player++) {
+        if (life_outcome(state, player) != LIFE_ALIVE) continue;
+        if (winner >= 0) return -1;
+        winner = player;
+    }
+    return winner;
 }
 
 /* ---------- words ---------- */
@@ -274,6 +307,14 @@ int life_marks(const life_state_t *state, int player, life_what_t *marks, int mo
         count++;
     }
     return count;
+}
+
+void life_clock_text(uint32_t seconds, char *text, size_t size)
+{
+    int minutes = (int)(seconds / 60);
+
+    if (minutes < 60) snprintf(text, size, "%d:%02d", minutes, (int)(seconds % 60));
+    else snprintf(text, size, "%dh%02d", minutes / 60, minutes % 60);
 }
 
 void life_describe(const life_state_t *before, const life_state_t *after, const char *const names[LIFE_PLAYERS_MAX],

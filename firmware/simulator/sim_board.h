@@ -72,6 +72,9 @@ extern int sim_restarts;
 /* Rooms: other simulators of this computer that use the same port. */
 extern bool sim_room_supported;
 extern uint16_t sim_room_port;
+/* Also join the room of a real board, when the computer is in its network. */
+extern bool sim_room_finds_boards;
+extern uint32_t sim_room_board;  /* its IPv4 address, for tests; 0 to look for it */
 
 /* Made-up Home Assistant of the simulator. Token: "teste". */
 void sim_http_reset(void);

@@ -37,5 +37,5 @@ for size in 24 36; do convert ar_icons "$size" "$ICONS" "$ICON_RANGE" "$BRANDS" 
 # Small icons beside their numbers, in one label.
 convert ar_icons 16 "$ICONS" "$ICON_RANGE" "$MONTSERRAT" 0x20,0x2B,0x2D,0x2E,0x30-0x39,0x4A
 # Large numbers only: digits, "?", "+" and "-".
-convert ar_font 72 "$MONTSERRAT" 0x2B,0x2D,0x30-0x39,0x3F
+for size in 44 72; do convert ar_font "$size" "$MONTSERRAT" 0x2B,0x2D,0x30-0x39,0x3F; done
 convert ar_font 112 "$MONTSERRAT" 0x2D,0x30-0x3A

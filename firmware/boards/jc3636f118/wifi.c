@@ -2,6 +2,7 @@
  * ESP-IDF event handler only send it messages. */
 
 #include "ar_hal_wifi.h"
+#include "wifi_driver.h"
 
 #include "esp_event.h"
 #include "esp_log.h"
@@ -29,6 +30,7 @@
 #define RETRY_MAX_MS 60000
 #define RETRY_AFTER_SCAN_MS 15000
 #define FIRST_LINK_MS 4000
+#define LEND_TIMEOUT_MS 5000
 #define SCAN_RECORDS 40         /* one name may come from several routers */
 
 #define TIME_SERVER "pool.ntp.org"
@@ -44,6 +46,9 @@ typedef enum {
     MSG_SCAN,
     MSG_CONNECT,
     MSG_FORGET,
+    MSG_LEND,
+    MSG_RETURN,
+    /* From here on: what the driver says. */
     MSG_STARTED,
     MSG_SCAN_DONE,
     MSG_DOWN,    /* value: see DOWN_VALUE */
@@ -81,7 +86,9 @@ static ar_wifi_report_t report;
 typedef enum { NEXT_RETRY, NEXT_LINK, NEXT_SCAN, NEXT_IDLE, NEXT_OFF } next_t;
 
 static bool driver_ready;
-static bool radio_on;
+static volatile bool radio_on;
+static volatile bool lent;  /* a room has the radio */
+static bool wanted;         /* on, as far as the person knows */
 static bool started;
 static bool linked;        /* connecting or connected */
 static bool leaving;
@@ -540,11 +547,23 @@ static void take_requested(void)
 
 static void handle(const message_t *message)
 {
+    /* With this off, what the driver says is about a room. */
+    if (!radio_on && message->type >= MSG_STARTED) return;
     switch (message->type) {
     case MSG_ENABLE:
-        enable();
+        wanted = true;
+        if (!lent) enable();
+        break;
+    case MSG_LEND:
+        lent = true;
+        if (radio_on) leave(NEXT_OFF);
+        break;
+    case MSG_RETURN:
+        lent = false;
+        if (wanted) enable();
         break;
     case MSG_DISABLE:
+        wanted = false;
         if (radio_on) leave(NEXT_OFF);
         else set_state(AR_WIFI_OFF);
         break;
@@ -640,6 +659,29 @@ static bool start_task(void)
     queue = NULL;
     vQueueDelete(created);
     return false;
+}
+
+/* ---------- called by the rooms ---------- */
+
+bool wifi_lend_radio(void)
+{
+    if (!start_task()) return false;
+    send(MSG_LEND, 0);
+    for (int waited = 0; waited < LEND_TIMEOUT_MS; waited += 20) {
+        if (lent && !radio_on) {
+            if (prepare_driver() == ESP_OK) return true;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    ESP_LOGE(TAG, "the radio was not lent");
+    send(MSG_RETURN, 0);
+    return false;
+}
+
+void wifi_return_radio(void)
+{
+    send(MSG_RETURN, 0);
 }
 
 /* ---------- called by the UI ---------- */

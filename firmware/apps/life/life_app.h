@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app_life.h"
+#include "ar_dice.h"
 #include "life_game.h"
 
 /* Shared by the files of this app. */
@@ -9,9 +10,13 @@
 #define LIFE_MOVE_MS 2500  /* a pause this long ends a move */
 #define LIFE_NOBODY -1
 
+/* One person, everyone around this device, or one device for each. */
+enum { LIFE_SOLO, LIFE_SHARED, LIFE_EACH };
+
 typedef enum {
     PAGE_TABLE, PAGE_PLAYER, PAGE_COUNTERS, PAGE_MARKS, PAGE_SEAT, PAGE_TEXT, PAGE_DECKS, PAGE_DECK, PAGE_ATTACK,
-    PAGE_MANA, PAGE_MENU, PAGE_HISTORY, PAGE_STATS, PAGE_NEW, PAGE_SEATING, PAGE_LEAVE,
+    PAGE_MANA, PAGE_MENU, PAGE_HISTORY, PAGE_STATS, PAGE_MODE, PAGE_NEW, PAGE_SEATING, PAGE_LEAVE, PAGE_DICE,
+    PAGE_OVER, PAGE_PAST, PAGE_EXACT,
     PAGE_ROOM, PAGE_ROOM_CODE, PAGE_MINE,  /* one device for each player */
 } life_page_t;
 
@@ -88,6 +93,8 @@ typedef struct {
     bool leave_armed;    /* the next tap leaves */
     lv_obj_t *chip[LIFE_PLAYERS_MAX];
     lv_obj_t *pass;
+    lv_obj_t *ring;
+    int ring_lit;        /* steps of the ring in the colour of the player */
 } life_room_t;
 
 typedef struct {
@@ -97,23 +104,37 @@ typedef struct {
     life_deck_t decks[LIFE_DECKS_MAX];
     uint8_t seat_deck[LIFE_PLAYERS_MAX];  /* deck + 1, or 0 */
     bool face_players;   /* the pages of a player are turned to that player */
+    bool one_life;       /* the table shows only the life of whose turn it is */
+    int seats_turned;    /* how many places everyone moved, clockwise */
     life_times_t times;
     int second_ms;
 
     life_page_t page;
     lv_obj_t *page_box;
+    lv_obj_t *dice;      /* while its page is open */
     int player;          /* the one who is lit, or LIFE_NOBODY */
     int menu_player;     /* the menu and its pages are turned to this one */
-    bool hub_held;       /* this press already passed the turn */
+    bool hub_done;       /* what this press on the centre does is already done */
+    int passed_left_ms;  /* tells whose turn it is now */
 
     int move_player;
     life_what_t move_what;
     int move_left_ms;    /* 0: no move in progress */
 
+    int mode;             /* how the new game is played: LIFE_SOLO and the next ones */
+    lv_obj_t *mode_card[3];
     int new_players;
     int new_start;
-    int seating_turned;
+    int seating_facing;   /* how the page with the places is turned */
     bool seating_begins;  /* choosing the places begins the new game */
+    int seating_turned;   /* what the pictures show; the new game takes it */
+    bool seating_reversed;
+    bool seating_pairs;
+    bool seating_one;     /* the picture that is chosen */
+    int seating_behind;   /* degrees the pictures still have to turn */
+    lv_obj_t *seating_picture[2];
+    lv_obj_t *seating_name[LIFE_PLAYERS_MAX];
+    lv_obj_t *seating_life[LIFE_PLAYERS_MAX];
 
     /* The draw of who begins. */
     int spin_left;
@@ -123,6 +144,11 @@ typedef struct {
     unsigned attack_targets;
     int attack_amount;
     unsigned attack_kind;
+
+    int told_winner;     /* the page of the end was already shown for this one */
+    int win_left_ms;     /* until it opens by itself */
+    int over_winner;     /* what it shows: player + 1, or 0 for a draw */
+    int exact;           /* life being typed */
 
     life_page_t seat_back;
     int deck;            /* the one being edited */
@@ -138,7 +164,9 @@ typedef struct {
     lv_obj_t *seat_note[LIFE_PLAYERS_MAX];
     lv_obj_t *hub;
     lv_obj_t *hub_turn;
+    lv_obj_t *hub_clock;
     uint8_t seat_look[LIFE_PLAYERS_MAX];
+    bool seat_changes[LIFE_PLAYERS_MAX];  /* the change is written where the arrow is */
     lv_point_t pressed_at;
     int drag_to;         /* player under the finger, LIFE_PLAYERS_MAX for all, or LIFE_NOBODY */
     bool dragging;
@@ -195,13 +223,33 @@ void life_show_words(lv_obj_t *label, const char *text, const lv_font_t *font);
 /* How much life the move in progress took from or gave to this player. */
 int life_move_change(const life_app_t *app, int player);
 
+/* The end of a game. winner: player + 1, or 0 for a draw. */
+void life_record(ar_app_context_t *context, int winner);
+void life_end_work(ar_app_context_t *context, int passed_ms);
+void life_over_build(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_back, lv_event_cb_t on_again);
+void life_over_refresh(life_app_t *app);
+void life_over_knob(life_app_t *app, int detents);
+void life_past_build(ar_app_context_t *context, lv_obj_t *box);
+
+/* A life typed in, as one move. */
+#define LIFE_NOT_TYPED -1
+void life_set_exact(ar_app_context_t *context, int player, int life);
+void life_exact_build(ar_app_context_t *context, lv_obj_t *box);
+void life_exact_refresh(life_app_t *app);
+void life_exact_knob(life_app_t *app, int detents);
+
 /* Parts of a page. */
 int life_index_of(lv_event_t *event);  /* the number a button carries */
 /* Two buttons side by side at the bottom. Returns the label of the first. */
 lv_obj_t *life_add_bottom(ar_app_context_t *context, lv_obj_t *box, const char *left, lv_event_cb_t on_left,
                           const char *right, lv_event_cb_t on_right);
+/* Keys 0 to 9, and 10 to erase. */
+void life_add_digits(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_key);
 void life_add_done(ar_app_context_t *context, lv_obj_t *box, const char *text, lv_event_cb_t on_clicked);
 void life_start_list(life_app_t *app, lv_obj_t *box, const char *title);
+
+/* The table shows one life at a time: the page of a room, for whose turn it is. */
+bool life_shows_one(const life_app_t *app);
 
 /* The room. */
 bool life_in_room(const life_app_t *app);
@@ -217,6 +265,11 @@ void life_code_build(ar_app_context_t *context, lv_obj_t *box);
 void life_code_refresh(life_app_t *app);
 void life_mine_build(ar_app_context_t *context, lv_obj_t *box);
 void life_mine_refresh(life_app_t *app);
+void life_mine_refresh_clock(life_app_t *app);
+void life_undo_here(lv_event_t *event);
+void life_undo_move(ar_app_context_t *context);
+void life_edit_seat(lv_event_t *event);
+bool life_alone(const life_app_t *app);
 
 /* What the keyboard here can type, and ends inside size. */
 bool life_text_valid(const char *text, size_t size);
@@ -235,11 +288,23 @@ void life_text_refresh(life_app_t *app);
 void life_decks_build(ar_app_context_t *context, lv_obj_t *box);
 void life_deck_build(ar_app_context_t *context, lv_obj_t *box);
 
+/* Where everyone sits around the device. */
+typedef struct {
+    int players;
+    bool pairs;   /* two per side */
+    int turned;   /* how many places everyone moved, clockwise */
+} life_places_t;
+life_places_t life_places(const life_app_t *app);
 /* Which way this player reads: degrees clockwise. */
-int life_facing(const life_state_t *state, int player);
+int life_facing(life_places_t places, int player);
 void life_table_build(ar_app_context_t *context, lv_obj_t *box);
 void life_table_refresh(life_app_t *app);
-/* The two ways for four people to sit, as pictures. The button carries 1 for
- * two per side, and 0 for one per side. The pictures match the table even when
- * the page is turned by this many degrees. */
-void life_seating_build(ar_app_context_t *context, lv_obj_t *box, int turned, lv_event_cb_t on_chosen);
+void life_table_refresh_clock(life_app_t *app);
+/* The two ways to use the table, as pictures with the life of each player; the
+ * button carries one of these. The pictures match the table even when the page
+ * is turned by this many degrees. */
+enum { LIFE_ALL_LIVES, LIFE_ONE_LIFE };
+/* Marks which picture is chosen. */
+void life_seating_refresh(life_app_t *app);
+void life_seating_turn(life_app_t *app, int detents);
+void life_seating_build(ar_app_context_t *context, lv_obj_t *box, int facing, lv_event_cb_t on_chosen);

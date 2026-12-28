@@ -9,6 +9,10 @@
 #define KEY_TIMES "times"
 #define KEY_CLOCK "clock"  /* only the total: how 0.4 saved it */
 #define KEY_FACE "face"
+#define KEY_DIE "die"
+#define KEY_ONE_LIFE "onelife"
+#define KEY_TURNED "turned"
+#define KEY_MODE "mode"
 #define DEFAULT_PLAYERS 4
 #define DEFAULT_START 40
 
@@ -160,9 +164,20 @@ void life_save(ar_app_context_t *context)
 }
 
 /* A single player has no table to go back to. */
-static bool alone(const life_app_t *app)
+bool life_alone(const life_app_t *app)
 {
     return app->game.now.players == 1 && !life_in_room(app);
+}
+
+bool life_shows_one(const life_app_t *app)
+{
+    return app->one_life && app->game.now.players > 1 && !life_in_room(app);
+}
+
+/* What the button back to the game is called. */
+static const char *back_name(const life_app_t *app)
+{
+    return life_alone(app) || life_shows_one(app) ? "Pronto" : "Mesa";
 }
 
 /* ---------- refresh ---------- */
@@ -227,14 +242,58 @@ static void refresh_attack(life_app_t *app)
         lv_obj_set_style_bg_color(app->choice[i], (app->attack_targets >> i & 1) == 0 ? lv_color_hex(AR_COLOR_SURFACE) :
                                   life_seat_color(app, i), 0);
     }
-    for (int i = 0; i < 3; i++) light(app->option[i], app->attack_kind >> i & 1, AR_COLOR_PURPLE);
+    bool heals = app->attack_amount < 0;
+    bool drains = app->attack_kind & LIFE_ATTACK_DRAIN;
+    unsigned kills = life_attack_kills(&app->game.now, app->attack_from, app->attack_targets, app->attack_amount, app->attack_kind);
+    char text[64] = "";
+
+    lv_obj_set_style_text_color(app->life, lv_color_hex(heals ? LIFE_GAIN : AR_COLOR_TEXT), 0);
+    if (heals) lv_label_set_text_fmt(app->life, "+%d", -app->attack_amount);
+    light(app->option[0], app->attack_kind & LIFE_ATTACK_COMMANDER, AR_COLOR_PURPLE);
+    light(app->option[1], app->attack_kind & LIFE_ATTACK_POISON, AR_COLOR_PURPLE);
+    light(app->option[2], app->attack_kind & (LIFE_ATTACK_LIFELINK | LIFE_ATTACK_DRAIN), AR_COLOR_PURPLE);
+    life_set_text(lv_obj_get_child(app->option[2], 1), drains ? "Dreno" : "Vínculo");
+    for (int i = 0; i < 3; i++) lv_obj_set_style_opa(app->option[i], heals ? LV_OPA_40 : LV_OPA_COVER, 0);
+    if (kills != 0) {
+        size_t used = (size_t)lv_snprintf(text, sizeof(text), "Letal:");
+        for (int i = 0; i < app->game.now.players; i++) {
+            if (kills >> i & 1) used += (size_t)lv_snprintf(text + used, sizeof(text) - used, " %s", life_seat_short(app, i));
+        }
+    } else if (heals) {
+        lv_snprintf(text, sizeof(text), "Cura");
+    } else if (drains) {
+        lv_snprintf(text, sizeof(text), "Cada um perde, você ganha %d", app->attack_amount);
+    }
+    life_set_text(app->note, text);
+    lv_obj_set_style_text_color(app->note, lv_color_hex(kills != 0 ? LIFE_LOSS : AR_COLOR_MUTED), 0);
+}
+
+/* There is no attack of zero: before 1 comes healing 1. */
+static void turn_attack(life_app_t *app, int detents)
+{
+    int step = app->attack_amount > 0 ? app->attack_amount - 1 : app->attack_amount;
+
+    step = LV_CLAMP(-LIFE_COUNT_MAX, step + detents, LIFE_COUNT_MAX - 1);
+    app->attack_amount = step >= 0 ? step + 1 : step;
+    if (app->attack_amount < 0) app->attack_kind = 0;
 }
 
 static void refresh_new(life_app_t *app)
 {
     lv_label_set_text_fmt(app->title, "Vida inicial: %d", app->new_start);
-    for (int i = 0; i < LIFE_PLAYERS_MAX; i++) light(app->choice[i], i + 1 == app->new_players, AR_COLOR_PURPLE);
+    for (int i = 0; i < LIFE_PLAYERS_MAX; i++) {
+        if (app->choice[i] != NULL) light(app->choice[i], i + 1 == app->new_players, AR_COLOR_PURPLE);
+    }
     for (int i = 0; i < START_CHOICES; i++) light(app->option[i], start_choices[i] == app->new_start, AR_COLOR_PURPLE);
+}
+
+static void refresh_mode(life_app_t *app)
+{
+    for (int i = LIFE_SOLO; i <= LIFE_EACH; i++) {
+        if (app->mode_card[i] == NULL) continue;
+        light(app->mode_card[i], i == app->mode, AR_COLOR_PURPLE);
+        lv_obj_set_style_border_width(app->mode_card[i], i == app->mode ? 3 : 0, 0);
+    }
 }
 
 static void time_text(uint32_t seconds, char *text, size_t size)
@@ -269,15 +328,20 @@ void life_refresh(life_app_t *app)
     case PAGE_TEXT: life_text_refresh(app); break;
     case PAGE_ATTACK: refresh_attack(app); break;
     case PAGE_STATS: refresh_stats(app); break;
+    case PAGE_MODE: refresh_mode(app); break;
     case PAGE_NEW: refresh_new(app); break;
     case PAGE_MINE: life_mine_refresh(app); break;
     case PAGE_ROOM_CODE: life_code_refresh(app); break;
+    case PAGE_SEATING: life_seating_refresh(app); break;
+    case PAGE_OVER: life_over_refresh(app); break;
+    case PAGE_EXACT: life_exact_refresh(app); break;
+    case PAGE_PAST:
     case PAGE_ROOM:
-    case PAGE_SEATING:
     case PAGE_DECKS:
     case PAGE_DECK:
     case PAGE_MENU:
     case PAGE_LEAVE:
+    case PAGE_DICE:
     case PAGE_HISTORY: break;
     }
 }
@@ -324,7 +388,7 @@ static void begin_single_move(life_app_t *app)
     life_begin_move(&app->game);
 }
 
-static void undo(ar_app_context_t *context)
+void life_undo_move(ar_app_context_t *context)
 {
     life_app_t *app = ar_app_data(context);
 
@@ -343,13 +407,23 @@ static void on_tick(ar_app_context_t *context)
         app->times.total++;
         app->times.turn[app->game.now.turn_player]++;
         if (app->page == PAGE_STATS) refresh_stats(app);
+        if (app->page == PAGE_TABLE) life_table_refresh_clock(app);
+        if (app->page == PAGE_MINE) life_mine_refresh_clock(app);
     }
     /* What was shown for a moment goes away. */
     bool move_ends = app->move_left_ms > 0 && (app->move_left_ms -= TICK_MS) <= 0;
     bool begins_ends = app->begins_left_ms > 0 && (app->begins_left_ms -= TICK_MS) <= 0;
     if (move_ends) app->move_left_ms = 0;
     if (begins_ends) app->begins_left_ms = 0;
-    if (move_ends || begins_ends) life_refresh(app);
+    bool passed_ends = app->passed_left_ms > 0 && (app->passed_left_ms -= TICK_MS) <= 0;
+    if (passed_ends) app->passed_left_ms = 0;
+    if (move_ends || begins_ends || passed_ends) life_refresh(app);
+    life_end_work(context, TICK_MS);
+    /* The table was only there for the draw of who begins. */
+    bool touched = app->page == PAGE_TABLE && (lv_obj_has_state(app->table, LV_STATE_PRESSED) || lv_obj_has_state(app->hub, LV_STATE_PRESSED));
+    if (app->page == PAGE_TABLE && life_shows_one(app) && app->spin_left == 0 && app->begins_left_ms == 0 && !touched) {
+        life_open_page(context, PAGE_TABLE);
+    }
 }
 
 /* Lights the players in turn and stops at the one already drawn. */
@@ -380,7 +454,8 @@ static void on_player(lv_event_t *event) { life_open_page(lv_event_get_user_data
 static void on_stats(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_STATS); }
 static void on_mana(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_MANA); }
 static void on_history(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_HISTORY); }
-static void on_seat(lv_event_t *event)
+static void on_dice(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_DICE); }
+void life_edit_seat(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
@@ -410,6 +485,15 @@ static void on_next_in_room(lv_event_t *event)
 static void on_leave(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_LEAVE); }
 static void on_exit_app(lv_event_t *event) { ar_app_exit(lv_event_get_user_data(event)); }
 
+/* What ends a game that already has a winner. */
+static void record_winner(ar_app_context_t *context)
+{
+    const life_app_t *app = ar_app_data(context);
+    int winner = life_winner(&app->game.now);
+
+    if (winner != LIFE_NOBODY) life_record(context, winner + 1);
+}
+
 /* Without a game, the app opens at the choice of a new one. Names, colours and
  * decks stay. */
 static void on_end_game(lv_event_t *event)
@@ -417,27 +501,29 @@ static void on_end_game(lv_event_t *event)
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
 
+    record_winner(context);
     memset(&app->game, 0, sizeof(app->game));
     memset(&app->times, 0, sizeof(app->times));
     life_save(context);
     ar_app_exit(context);
 }
 
-static void on_undo_here(lv_event_t *event)
+void life_undo_here(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
     int players = app->game.now.players;
 
-    undo(context);
+    life_undo_move(context);
     /* An undone new game may have other seats. */
     if (app->player == LIFE_NOBODY || app->game.now.players != players) life_open_page(context, PAGE_TABLE);
+    else if (app->page == PAGE_MINE) life_open_page(context, PAGE_MINE);  /* it may be the turn of someone else */
     else life_refresh(app);
 }
 
 static void on_undo_from_menu(lv_event_t *event)
 {
-    undo(lv_event_get_user_data(event));
+    life_undo_move(lv_event_get_user_data(event));
     on_table(event);
 }
 
@@ -482,12 +568,61 @@ static void on_day(lv_event_t *event)
     life_open_page(context, PAGE_MENU);
 }
 
-static void on_seats(lv_event_t *event)
+static void open_seating(ar_app_context_t *context, bool begins)
+{
+    life_app_t *app = ar_app_data(context);
+
+    app->seating_begins = begins;
+    app->seating_turned = app->seats_turned;
+    app->seating_reversed = app->game.now.reversed;
+    app->seating_pairs = app->game.now.pairs;
+    app->seating_one = app->one_life;
+    life_open_page(context, PAGE_SEATING);
+}
+
+static void on_seats(lv_event_t *event) { open_seating(lv_event_get_user_data(event), false); }
+
+/* A new game takes these only when it begins; one in progress, at once. */
+static void turn_seats(ar_app_context_t *context, int detents)
+{
+    life_app_t *app = ar_app_data(context);
+    int players = app->seating_begins ? app->new_players : app->game.now.players;
+
+    app->seating_turned = ((app->seating_turned + detents) % players + players) % players;
+    if (!app->seating_begins) {
+        /* Whoever reads this page did not move, but is someone else now. */
+        if (app->menu_player >= 0) app->menu_player = ((app->menu_player - detents) % players + players) % players;
+        app->seats_turned = app->seating_turned;
+        ar_app_save(context, KEY_TURNED, app->seats_turned);
+    }
+    life_seating_turn(app, detents);
+}
+
+static void on_seating_direction(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
 
-    app->seating_begins = false;
+    app->seating_reversed = !app->seating_reversed;
+    if (!app->seating_begins) {
+        begin_single_move(app);
+        app->game.now.reversed = app->seating_reversed;
+        life_save(context);
+    }
+    life_open_page(context, PAGE_SEATING);
+}
+
+static void on_seating_pairs(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+
+    app->seating_pairs = !app->seating_pairs;
+    if (!app->seating_begins) {
+        begin_single_move(app);
+        app->game.now.pairs = app->seating_pairs;
+        life_save(context);
+    }
     life_open_page(context, PAGE_SEATING);
 }
 
@@ -520,8 +655,32 @@ static void on_new(lv_event_t *event)
 
     app->new_players = app->game.now.players;
     app->new_start = app->game.now.start;
+    life_open_page(context, PAGE_MODE);
+}
+
+static void on_choose_mode(lv_event_t *event)
+{
+    life_app_t *app = ar_app_data(lv_event_get_user_data(event));
+    app->mode = life_index_of(event);
+    life_refresh(app);
+}
+
+static void on_mode_chosen(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+
+    ar_app_save(context, KEY_MODE, app->mode);
+    if (app->mode == LIFE_EACH) {
+        on_room(event);
+        return;
+    }
+    if (app->mode == LIFE_SOLO) app->new_players = 1;
+    else if (app->new_players < 2) app->new_players = DEFAULT_PLAYERS;
     life_open_page(context, PAGE_NEW);
 }
+
+static void on_back_to_mode(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_MODE); }
 
 static void on_choose_players(lv_event_t *event)
 {
@@ -546,7 +705,7 @@ static void begin_game(ar_app_context_t *context)
     app->player = LIFE_NOBODY;
     memset(&app->times, 0, sizeof(app->times));
     app->second_ms = 0;
-    app->spin_left = alone(app) ? 0 : SPIN_ROUNDS * app->new_players;
+    app->spin_left = life_alone(app) ? 0 : SPIN_ROUNDS * app->new_players;
 }
 
 static void on_begin(lv_event_t *event)
@@ -554,35 +713,80 @@ static void on_begin(lv_event_t *event)
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
 
-    if (app->new_players == 4) {
-        app->seating_begins = true;
-        life_open_page(context, PAGE_SEATING);
+    if (app->new_players > 1) {
+        open_seating(context, true);
         return;
     }
+    record_winner(context);
     begin_game(context);
     life_save(context);
     life_open_page(context, PAGE_TABLE);
 }
 
+/* A tap only chooses. In a game in progress it already counts. */
 static void on_choose_seating(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     life_app_t *app = ar_app_data(context);
-    uint8_t pairs = (uint8_t)life_index_of(event);
 
-    if (app->seating_begins) begin_game(context);
-    else if (pairs != app->game.now.pairs) begin_single_move(app);
-    app->game.now.pairs = pairs;
+    app->seating_one = life_index_of(event) == LIFE_ONE_LIFE;
+    if (!app->seating_begins) {
+        app->one_life = app->seating_one;
+        ar_app_save(context, KEY_ONE_LIFE, app->one_life);
+    }
+    life_refresh(app);
+}
+
+static void on_begin_seated(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+    life_state_t *now = &app->game.now;
+
+    record_winner(context);
+    begin_game(context);
+    if (now->players == 4) now->pairs = app->seating_pairs;
+    now->reversed = app->seating_reversed;
+    app->seats_turned = app->seating_turned;
+    app->one_life = app->seating_one;
+    ar_app_save(context, KEY_TURNED, app->seats_turned);
+    ar_app_save(context, KEY_ONE_LIFE, app->one_life);
     life_save(context);
     life_open_page(context, PAGE_TABLE);
 }
 
-static void on_leave_seating(lv_event_t *event)
+/* From the menu: the winner so far, or whoever has more life. */
+static void on_over(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
-    const life_app_t *app = ar_app_data(context);
-    life_open_page(context, app->seating_begins ? PAGE_NEW : PAGE_MENU);
+    life_app_t *app = ar_app_data(context);
+    const life_state_t *now = &app->game.now;
+    int best = life_winner(now);
+
+    for (int i = 0; best == LIFE_NOBODY && i < now->players; i++) {
+        bool ahead = life_outcome(now, i) == LIFE_ALIVE;
+        for (int other = 0; other < now->players; other++) ahead &= other == i || now->life[other] < now->life[i];
+        if (ahead) best = i;
+    }
+    app->over_winner = best + 1;
+    life_open_page(context, PAGE_OVER);
 }
+
+/* The same people, places and first life. */
+static void on_again(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+
+    life_record(context, app->over_winner);
+    app->new_players = app->game.now.players;
+    app->new_start = app->game.now.start;
+    begin_game(context);
+    life_save(context);
+    life_open_page(context, PAGE_TABLE);
+}
+
+static void on_leave_seating(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_NEW); }
 
 /* The first tap chooses the row; the next ones add one, or change yes and no. */
 static void on_row(lv_event_t *event)
@@ -632,13 +836,23 @@ static void on_target(lv_event_t *event)
     unsigned targets = app->attack_targets ^ 1u << life_index_of(event);
 
     if (targets != 0) app->attack_targets = targets;
+    /* With only one there is nothing to tell a drain from the other. */
+    if ((app->attack_targets & (app->attack_targets - 1)) == 0 && (app->attack_kind & LIFE_ATTACK_DRAIN)) {
+        app->attack_kind ^= LIFE_ATTACK_DRAIN | LIFE_ATTACK_LIFELINK;
+    }
     life_refresh(app);
 }
 
 static void on_kind(lv_event_t *event)
 {
     life_app_t *app = ar_app_data(lv_event_get_user_data(event));
-    app->attack_kind ^= 1u << life_index_of(event);
+    unsigned kind = 1u << life_index_of(event);
+    bool many = (app->attack_targets & (app->attack_targets - 1)) != 0;
+
+    if (app->attack_amount < 0) return;
+    if (app->attack_kind & LIFE_ATTACK_DRAIN && kind == LIFE_ATTACK_LIFELINK) app->attack_kind &= ~LIFE_ATTACK_DRAIN;
+    else if (app->attack_kind & kind && kind == LIFE_ATTACK_LIFELINK && many) app->attack_kind ^= LIFE_ATTACK_LIFELINK | LIFE_ATTACK_DRAIN;
+    else app->attack_kind ^= kind;
     life_refresh(app);
 }
 
@@ -653,6 +867,20 @@ void life_apply_attack(ar_app_context_t *context, int from, unsigned targets, in
     app->move_player = LIFE_NOBODY;
     life_save(context);
 }
+
+void life_set_exact(ar_app_context_t *context, int player, int life)
+{
+    life_app_t *app = ar_app_data(context);
+
+    begin_single_move(app);
+    life_add(&app->game, player, LIFE_TOTAL, life - app->game.now.life[player]);
+    app->move_left_ms = LIFE_MOVE_MS;
+    app->move_player = LIFE_NOBODY;
+    life_save(context);
+}
+
+static void on_exact(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_EXACT); }
+static void on_past(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_PAST); }
 
 static void on_apply(lv_event_t *event)
 {
@@ -674,19 +902,22 @@ static int page_facing(const life_app_t *app)
     switch (app->page) {
     case PAGE_ROOM:
     case PAGE_ROOM_CODE:
-    case PAGE_MINE:
     case PAGE_TABLE: return 0;
     case PAGE_MANA:
     case PAGE_MENU:
     case PAGE_HISTORY:
     case PAGE_STATS:
+    case PAGE_MODE:
     case PAGE_NEW:
     case PAGE_LEAVE:
+    case PAGE_DICE:
+    case PAGE_OVER:
+    case PAGE_PAST:
     case PAGE_SEATING: reader = app->menu_player; break;
     default: reader = app->player; break;
     }
     if (!app->face_players || app->game.now.players < 2 || reader < 0 || reader >= app->game.now.players) return 0;
-    return life_facing(&app->game.now, reader);
+    return life_facing(life_places(app), reader);
 }
 
 /* What is right for the person reading, as the display sees it. */
@@ -707,7 +938,7 @@ static void on_page_gesture(lv_event_t *event)
     if (app->page == PAGE_TABLE || indev == NULL) return;
     lv_dir_t direction = lv_indev_get_gesture_dir(indev);
     lv_dir_t back = reading_right(page_facing(app));
-    if (direction == back && !(alone(app) && app->page == PAGE_PLAYER)) {
+    if (direction == back && !(life_alone(app) && app->page == PAGE_MINE)) {
         lv_indev_wait_release(indev);
         life_open_page(context, app->page == PAGE_MINE ? PAGE_MENU : PAGE_TABLE);
     } else if (direction != LV_DIR_RIGHT || back == LV_DIR_RIGHT) {
@@ -788,6 +1019,8 @@ static void build_player(ar_app_context_t *context, lv_obj_t *box)
     }
     app->life = ar_ui_label(box, "", &ar_font_112, AR_COLOR_TEXT);
     lv_obj_align(app->life, LV_ALIGN_CENTER, 0, -54);
+    lv_obj_set_clickable(app->life, true);
+    lv_obj_add_event_cb(app->life, on_exact, LV_EVENT_CLICKED, context);
     app->note = ar_ui_label(box, "", &ar_font_16, AR_COLOR_TEXT);
     lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 13);
     lv_obj_align(tiles, LV_ALIGN_CENTER, 0, 64);
@@ -795,9 +1028,9 @@ static void build_player(ar_app_context_t *context, lv_obj_t *box)
     lv_obj_set_flex_align(tiles, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(tiles, 6, 0);
     add_tile(tiles, AR_ICON_SKULL, 0x3DDC84, "Contad.", on_counters, context);
-    if (!alone(app)) add_tile(tiles, AR_ICON_TARGET, 0xFF6B6B, "Atacar", on_attack, context);
-    add_tile(tiles, AR_ICON_PEOPLE, 0x4FC3F7, "Editar", on_seat, context);
-    app->undo = life_add_bottom(context, box, "Desfazer", on_undo_here, alone(app) ? "Menu" : "Mesa", alone(app) ? on_menu : on_table);
+    add_tile(tiles, AR_ICON_TARGET, 0xFF6B6B, "Atacar", on_attack, context);
+    add_tile(tiles, AR_ICON_PEOPLE, 0x4FC3F7, "Editar", life_edit_seat, context);
+    app->undo = life_add_bottom(context, box, "Desfazer", life_undo_here, back_name(app), on_table);
 }
 
 void life_start_list(life_app_t *app, lv_obj_t *box, const char *title)
@@ -847,7 +1080,7 @@ static void build_counters(ar_app_context_t *context, lv_obj_t *box)
 {
     life_app_t *app = ar_app_data(context);
     /* Someone playing alone with the device still has opponents. */
-    int opponents = alone(app) ? LIFE_PLAYERS_MAX : app->game.now.players;
+    int opponents = life_alone(app) ? LIFE_PLAYERS_MAX : app->game.now.players;
 
     start_grid(app, box);
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
@@ -887,7 +1120,7 @@ static void build_marks(ar_app_context_t *context, lv_obj_t *box)
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
     for (int i = 0; i < count; i++) add_value_row(context, looks[marks[i]].icon, what_color(app, marks[i]), marks[i]);
     app->focus = ar_ui_list_knob(app->list, -1, 1);
-    life_add_bottom(context, box, "Todos", on_counters, "Mesa", on_table);
+    life_add_bottom(context, box, "Todos", on_counters, back_name(app), on_table);
 }
 
 static void build_mana(ar_app_context_t *context, lv_obj_t *box)
@@ -923,7 +1156,9 @@ static void build_attack(ar_app_context_t *context, lv_obj_t *box)
         lv_obj_set_size(name, 78, 20);
     }
     app->life = ar_ui_label(box, "", &ar_font_72, AR_COLOR_TEXT);
-    lv_obj_align(app->life, LV_ALIGN_CENTER, 0, -16);
+    lv_obj_align(app->life, LV_ALIGN_CENTER, 0, -26);
+    app->note = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
+    lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 13);
     for (int i = 0; i < 3; i++) {
         app->option[i] = add_tile(box, kinds[i].icon, kinds[i].color, kinds[i].name, on_kind, context);
         lv_obj_set_user_data(app->option[i], (void *)(intptr_t)i);
@@ -947,9 +1182,10 @@ static void build_menu(ar_app_context_t *context, lv_obj_t *box)
 
     start_grid(app, box);
     lv_label_set_text_fmt(app->title, "Vez %d • %d:%02d", now->turn, minutes / 60, minutes % 60);
-    if (!alone(app)) lv_obj_set_style_text_color(app->title, life_text_color(app, now->turn_player), 0);
+    if (!life_alone(app)) lv_obj_set_style_text_color(app->title, life_text_color(app, now->turn_player), 0);
     add_tile(app->list, AR_ICON_NEXT, can_pass ? AR_COLOR_GREEN : AR_COLOR_DISABLED, "Passar", can_pass ? on_pass_turn : NULL, context);
     if (!is_guest(app)) add_tile(app->list, AR_ICON_UNDO, can_undo ? 0xFF9F40 : AR_COLOR_DISABLED, "Desfazer", can_undo ? on_undo_from_menu : NULL, context);
+    add_tile(app->list, AR_ICON_DICE, 0x38D0F6, "Dados", on_dice, context);
     if (!is_guest(app)) add_tile(app->list, AR_ICON_HISTORY, 0x4FC3F7, "Histórico", on_history, context);
     add_tile(app->list, AR_ICON_TROPHY, AR_COLOR_YELLOW, "Resumo", on_stats, context);
     if (!in_room) add_tile(app->list, AR_ICON_DROP, 0x4FC3F7, "Mana", on_mana, context);
@@ -960,13 +1196,32 @@ static void build_menu(ar_app_context_t *context, lv_obj_t *box)
         life_add_done(context, box, "Pronto", on_table);
         return;
     }
-    if (now->players == 4) add_tile(app->list, AR_ICON_GRID, 0xE0C3FF, "Lugares", on_seats, context);
-    if (!alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, now->reversed ? "Anti-hor." : "Horário", on_direction, context);
-    if (!alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, app->face_players ? "Vira: sim" : "Vira: não", on_face, context);
+    if (!life_alone(app)) add_tile(app->list, AR_ICON_GRID, 0xE0C3FF, "Lugares", on_seats, context);
+    if (!life_alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, now->reversed ? "Anti-hor." : "Horário", on_direction, context);
+    if (!life_alone(app)) add_tile(app->list, AR_ICON_CYCLE, 0xE0C3FF, app->face_players ? "Vira: sim" : "Vira: não", on_face, context);
+    if (!life_alone(app)) add_tile(app->list, AR_ICON_FLAG, 0xFF6B6B, "Fim", on_over, context);
     add_tile(app->list, AR_ICON_PEOPLE, AR_COLOR_GREEN, "Nova", on_new, context);
     if (ar_app_room_available(context)) add_tile(app->list, AR_ICON_CHAT, 0x4FC3F7, "Sala", on_room, context);
     add_tile(app->list, AR_ICON_EXIT, 0xFF6B6B, "Sair", on_leave, context);
-    life_add_done(context, box, alone(app) ? "Pronto" : "Mesa", on_table);
+    life_add_done(context, box, back_name(app), on_table);
+}
+
+static void on_dice_landed(void) { ar_app_sound(1200, 40); }
+
+/* The game goes on behind it, and the result changes nothing in it. */
+static void build_dice(ar_app_context_t *context, lv_obj_t *box, int facing)
+{
+    life_app_t *app = ar_app_data(context);
+    const ar_dice_setup_t setup = {
+        .die = (int)ar_app_load(context, KEY_DIE, AR_DICE_USUAL),
+        .facing = facing,
+        .random = ar_app_random,
+        .landed = on_dice_landed,
+    };
+
+    app->dice = ar_dice_create(box, &setup);
+    lv_obj_t *words = app->dice != NULL ? ar_dice_words(app->dice) : box;
+    lv_obj_align(ar_ui_pill(words, 112, back_name(app), on_table, context), LV_ALIGN_BOTTOM_MID, 0, -14);
 }
 
 static void build_leave(ar_app_context_t *context, lv_obj_t *box)
@@ -1048,27 +1303,73 @@ static void build_stats(ar_app_context_t *context, lv_obj_t *box)
         app->row_value[player] = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
         lv_obj_align(app->row_value[player], LV_ALIGN_BOTTOM_MID, x, 44 - STATS_BAR_BOTTOM);
     }
-    life_add_done(context, box, "Pronto", on_menu);
+    if (life_in_room(app)) life_add_done(context, box, "Pronto", on_menu);
+    else life_add_bottom(context, box, "Partidas", on_past, "Pronto", on_menu);
+}
+
+static void build_seating(ar_app_context_t *context, lv_obj_t *box)
+{
+    const life_app_t *app = ar_app_data(context);
+    bool four = (app->seating_begins ? app->new_players : app->game.now.players) == 4;
+
+    life_seating_build(context, box, page_facing(app), on_choose_seating);
+    lv_obj_align(ar_ui_pill(box, 96, app->seating_reversed ? "Anti-hor." : "Horário", on_seating_direction, context), LV_ALIGN_CENTER, four ? -66 : 0, 78);
+    if (four) lv_obj_align(ar_ui_pill(box, 124, app->seating_pairs ? "Dois por lado" : "Um por lado", on_seating_pairs, context), LV_ALIGN_CENTER, 50, 78);
+    if (app->seating_begins) life_add_bottom(context, box, "Voltar", on_leave_seating, "Começar", on_begin_seated);
+    else life_add_done(context, box, "Pronto", on_table);
+}
+
+static void build_mode(ar_app_context_t *context, lv_obj_t *box)
+{
+    static const struct { const char *icon, *text; uint32_t color; } modes[] = {
+        [LIFE_SOLO] = {AR_ICON_HEART, "Só eu", 0xFF8A80},
+        [LIFE_SHARED] = {AR_ICON_GRID, "Todos\nneste", 0xF6C945},
+        [LIFE_EACH] = {AR_ICON_PEOPLE, "Cada um\nno seu", 0x4FC3F7},
+    };
+    life_app_t *app = ar_app_data(context);
+    bool has_game = app->game.now.players > 0;
+    int count = ar_app_room_available(context) ? 3 : 2;
+
+    app->mode = LV_MIN(app->mode, count - 1);
+    app->mode_card[LIFE_EACH] = NULL;
+    ar_ui_title(box, "Como vão jogar?");
+    for (int i = 0; i < count; i++) {
+        lv_obj_t *card = ar_ui_box(box, 108, 128);
+        lv_obj_set_style_radius(card, 22, 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(card, lv_color_white(), 0);
+        lv_obj_set_clickable(card, true);
+        lv_obj_set_user_data(card, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(card, on_choose_mode, LV_EVENT_CLICKED, context);
+        lv_obj_align(card, LV_ALIGN_CENTER, (i * 2 - (count - 1)) * 57, -8);
+        lv_obj_align(ar_ui_label(card, modes[i].icon, &ar_icons_36, modes[i].color), LV_ALIGN_CENTER, 0, -24);
+        lv_obj_t *text = ar_ui_label(card, modes[i].text, &ar_font_16, AR_COLOR_TEXT);
+        lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(text, LV_ALIGN_CENTER, 0, 30);
+        app->mode_card[i] = card;
+    }
+    life_add_bottom(context, box, has_game ? back_name(app) : "Voltar", has_game ? on_table : on_exit_app, "Continuar", on_mode_chosen);
 }
 
 static void build_new(ar_app_context_t *context, lv_obj_t *box)
 {
     life_app_t *app = ar_app_data(context);
-    bool has_game = app->game.now.players > 0;
-    bool has_room = ar_app_room_available(context);
+    bool solo = app->mode == LIFE_SOLO;
 
     ar_ui_title(box, "Nova partida");
-    lv_obj_align(ar_ui_label(box, "Jogadores", &ar_font_16, AR_COLOR_MUTED), LV_ALIGN_CENTER, 0, -84);
-    for (int i = 0; i < LIFE_PLAYERS_MAX; i++) {
-        app->choice[i] = add_number_choice(context, box, i + 1, has_room ? i * 62 - 124 : i * 64 - 96, -48, 56, on_choose_players);
+    memset(app->choice, 0, sizeof(app->choice));
+    if (!solo) {
+        lv_obj_align(ar_ui_label(box, "Jogadores", &ar_font_16, AR_COLOR_MUTED), LV_ALIGN_CENTER, 0, -84);
+        for (int players = 2; players <= LIFE_PLAYERS_MAX; players++) {
+            app->choice[players - 1] = add_number_choice(context, box, players, (players - 3) * 84, -48, 76, on_choose_players);
+        }
     }
-    if (has_room) add_choice(context, box, "Sala", 0, 124, -48, 56, on_room);
     app->title = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
-    lv_obj_align(app->title, LV_ALIGN_CENTER, 0, 6);
+    lv_obj_align(app->title, LV_ALIGN_CENTER, 0, solo ? -36 : 6);
     for (int i = 0; i < START_CHOICES; i++) {
-        app->option[i] = add_number_choice(context, box, start_choices[i], (i - 1) * 84, 42, 76, on_choose_start);
+        app->option[i] = add_number_choice(context, box, start_choices[i], (i - 1) * 84, solo ? 6 : 42, 76, on_choose_start);
     }
-    life_add_bottom(context, box, has_game ? "Mesa" : "Voltar", has_game ? on_table : on_exit_app, "Começar", on_begin);
+    life_add_bottom(context, box, "Voltar", on_back_to_mode, solo ? "Começar" : "Continuar", on_begin);
 }
 
 void life_open_page(ar_app_context_t *context, life_page_t page)
@@ -1083,9 +1384,15 @@ void life_open_page(ar_app_context_t *context, life_page_t page)
     }
     if (life_in_room(app) && !app->room.playing) page = PAGE_ROOM;
     else if (life_in_room(app) && (page == PAGE_TABLE || page == PAGE_PLAYER)) page = PAGE_MINE;
-    if (page == PAGE_TABLE && alone(app)) {
+    if ((page == PAGE_TABLE || page == PAGE_PLAYER) && life_alone(app)) {
         app->player = 0;
-        page = PAGE_PLAYER;
+        page = PAGE_MINE;
+    }
+    if (life_shows_one(app)) {
+        /* The draw of who begins still needs everyone. */
+        bool own = page == PAGE_PLAYER && app->player == app->game.now.turn_player;
+        if (own || (page == PAGE_TABLE && app->spin_left == 0)) page = PAGE_MINE;
+        if (page == PAGE_MINE) app->player = app->menu_player = app->game.now.turn_player;
     }
     if (page != PAGE_TABLE) app->spin_left = 0;
     app->page = page;
@@ -1110,16 +1417,21 @@ void life_open_page(ar_app_context_t *context, life_page_t page)
     case PAGE_MENU: build_menu(context, app->page_box); break;
     case PAGE_HISTORY: build_history(context, app->page_box); break;
     case PAGE_LEAVE: build_leave(context, app->page_box); break;
+    case PAGE_DICE: build_dice(context, app->page_box, page_facing(app)); break;
+    case PAGE_MODE: build_mode(context, app->page_box); break;
     case PAGE_NEW: build_new(context, app->page_box); break;
+    case PAGE_OVER: life_over_build(context, app->page_box, on_table, on_again); break;
+    case PAGE_PAST: life_past_build(context, app->page_box); break;
+    case PAGE_EXACT: life_exact_build(context, app->page_box); break;
     case PAGE_ROOM: life_room_build(context, app->page_box); break;
     case PAGE_ROOM_CODE: life_code_build(context, app->page_box); break;
     case PAGE_MINE: life_mine_build(context, app->page_box); break;
     case PAGE_SEATING:
-        life_seating_build(context, app->page_box, page_facing(app), on_choose_seating);
-        life_add_done(context, app->page_box, "Voltar", on_leave_seating);
+        build_seating(context, app->page_box);
         break;
     }
-    if (page_facing(app) != 0) {
+    /* The dice turn by themselves: turning the whole page is slow to draw. */
+    if (page_facing(app) != 0 && page != PAGE_DICE) {
         lv_obj_set_style_transform_pivot_x(app->page_box, lv_pct(50), 0);
         lv_obj_set_style_transform_pivot_y(app->page_box, lv_pct(50), 0);
         lv_obj_set_style_transform_rotation(app->page_box, page_facing(app) * 10, 0);
@@ -1147,21 +1459,31 @@ static void life_knob(ar_app_context_t *context, int detents)
         break;
     case PAGE_TEXT:
     case PAGE_DECK:
-    case PAGE_SEATING:
     case PAGE_LEAVE:
     case PAGE_ROOM:
     case PAGE_ROOM_CODE:
     case PAGE_STATS: break;
+    case PAGE_SEATING: turn_seats(context, detents); break;
     case PAGE_ATTACK:
-        app->attack_amount = LV_CLAMP(1, app->attack_amount + detents, LIFE_COUNT_MAX);
+        turn_attack(app, detents);
+        life_refresh(app);
+        break;
+    case PAGE_MODE:
+        app->mode = LV_CLAMP(LIFE_SOLO, app->mode + detents, ar_app_room_available(context) ? LIFE_EACH : LIFE_SHARED);
         life_refresh(app);
         break;
     case PAGE_NEW:
         app->new_start = LV_CLAMP(1, app->new_start + detents, LIFE_START_MAX);
         life_refresh(app);
         break;
+    case PAGE_DICE:
+        if (app->dice != NULL) ar_app_save(context, KEY_DIE, ar_dice_turn(app->dice, detents));
+        break;
+    case PAGE_OVER: life_over_knob(app, detents); break;
+    case PAGE_EXACT: life_exact_knob(app, detents); break;
     case PAGE_DECKS:
     case PAGE_MENU:
+    case PAGE_PAST:
     case PAGE_HISTORY: app->focus = ar_ui_list_knob(app->list, app->focus, detents); break;
     }
 }
@@ -1179,9 +1501,13 @@ static bool life_create(ar_app_context_t *context)
 
     app->player = LIFE_NOBODY;
     app->drag_to = LIFE_NOBODY;
+    app->told_winner = LIFE_NOBODY;
     app->new_players = DEFAULT_PLAYERS;
     app->new_start = DEFAULT_START;
     app->face_players = ar_app_load(context, KEY_FACE, 1) != 0;
+    app->mode = (int)LV_CLAMP(LIFE_SOLO, ar_app_load(context, KEY_MODE, LIFE_SHARED), LIFE_EACH);
+    app->one_life = ar_app_load(context, KEY_ONE_LIFE, 0) != 0;
+    app->seats_turned = (int)LV_CLAMP(0, ar_app_load(context, KEY_TURNED, 0), LIFE_PLAYERS_MAX - 1);
     life_seats_load(context);
     if (ar_app_load_data(context, KEY_GAME, now, sizeof(*now)) == sizeof(*now) && life_state_valid(now)) {
         if (ar_app_load_data(context, KEY_TIMES, &app->times, sizeof(app->times)) != sizeof(app->times)) {
@@ -1191,7 +1517,7 @@ static bool life_create(ar_app_context_t *context)
     } else {
         memset(now, 0, sizeof(*now));
     }
-    life_open_page(context, now->players > 0 ? PAGE_TABLE : PAGE_NEW);
+    life_open_page(context, now->players > 0 ? PAGE_TABLE : PAGE_MODE);
     return ar_app_every(context, TICK_MS, on_tick) && ar_app_every(context, SPIN_MS, on_spin) &&
            ar_app_every(context, LIFE_ROOM_MS, life_room_work);
 }
@@ -1200,7 +1526,7 @@ const ar_app_t app_life = {
     .manifest = {
         .id = "com.arrudeia.life",
         .name = "Vida",
-        .version = "0.6.0",
+        .version = "0.9.0",
         .icon = AR_ICON_HEART,
         .color = AR_COLOR_RED,
         .permissions = AR_PERMISSION_STORAGE | AR_PERMISSION_ROOM,

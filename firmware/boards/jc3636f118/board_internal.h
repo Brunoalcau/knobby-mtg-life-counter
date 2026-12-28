@@ -9,6 +9,7 @@
 /* Each call logs its own failure. The display is required and aborts; the
  * others leave that input or service unavailable. */
 void display_start(void);
+void touch_hold_reset(void);              /* before touch_start(), so the wait overlaps other parts */
 bool touch_start(void);
 i2c_master_bus_handle_t touch_bus(void);  /* NULL if it did not start */
 bool knob_start(void);

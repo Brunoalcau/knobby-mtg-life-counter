@@ -778,22 +778,22 @@ static uint32_t always_0(void) { return 0; }
 static void roll(void)
 {
     tap(180, 160);
-    run_for(1700);  /* the words come back after the light */
+    run_for(1800);  /* the words come back after the light */
 }
 
 static void test_dice_app(void)
 {
     CHECK(ar_app_open(&app_dice));
     run_for(300);
-    CHECK(sees("D6") && sees("?") && sees("Toque para jogar"));
+    CHECK(sees("D6") && sees("Toque para jogar"));
 
     int sounds = sim_sounds;
     sim_random = always_3;
     roll();
-    CHECK(sees("4") && sees("Gire para trocar") && sim_sounds == sounds + 1);
+    CHECK(sees("D6: 4") && sees("Gire para trocar") && sim_sounds == sounds + 1);
     sim_random = always_0;
     roll();
-    CHECK(sees("1") && sees("Antes: 4"));
+    CHECK(sees("D6: 1") && sees("Antes: 4"));
     roll();
     roll();
     roll();
@@ -810,14 +810,24 @@ static void test_dice_app(void)
     tap(180, 160);
     turn(-2);
     run_for(1000);
-    CHECK(sees("Cara ou coroa") && sees("?") && sim_sounds == sounds + 1);
+    CHECK(sees("Cara ou coroa") && sees("Toque para jogar") && sim_sounds == sounds + 1);
     roll();
     CHECK(sees("Cara"));
     sim_random = always_3;
     roll();
     CHECK(sees("Coroa") && sees("Antes: Cara"));
     turn(-1);
-    CHECK(sees("D20") && sees("?"));
+    CHECK(sees("D20") && sees("Toque para jogar"));
+    /* Every die, so that each solid is built and rolled. */
+    static const char *const threes[] = {"Coroa", "D4: 4", "D6: 4", "D8: 4", "D10: 4", "D12: 4", "D20: 4"};
+    for (int i = 0; i < 7; i++) {
+        turn(1);
+        roll();
+        CHECK(sees(threes[i]));
+    }
+    turn(1);
+    turn(-1);
+    CHECK(sees("D20"));
     sim_random = NULL;
     tap_back();
 
@@ -825,6 +835,42 @@ static void test_dice_app(void)
     run_for(300);
     CHECK(sees("D20"));
     tap_back();
+}
+
+static void test_life_attack_rules(void)
+{
+    static life_game_t game;
+    const life_state_t *now = &game.now;
+
+    memset(&game, 0, sizeof(game));
+    life_new_game(&game, 4, 20, 0);
+    CHECK(life_winner(now) == -1);
+    /* Three lose 3: one gains 3 with a drain, and 9 with lifelink. */
+    life_attack(&game, 0, 0xE, 3, LIFE_ATTACK_DRAIN);
+    CHECK(now->life[0] == 23 && now->life[1] == 17 && now->life[3] == 17);
+    life_attack(&game, 0, 0xE, 3, LIFE_ATTACK_LIFELINK);
+    CHECK(now->life[0] == 32 && now->life[2] == 14);
+    life_attack(&game, 0, 1u << 1, -5, 0);
+    CHECK(now->life[1] == 19 && now->life[0] == 32);
+    /* The crown goes to who hits, not to who drains or heals. */
+    life_add(&game, 1, LIFE_MONARCH, 1);
+    life_add(&game, 1, LIFE_INITIATIVE, 1);
+    life_attack(&game, 0, 1u << 1, 1, LIFE_ATTACK_DRAIN);
+    life_attack(&game, 0, 1u << 1, -1, 0);
+    CHECK(life_get(now, 1, LIFE_MONARCH));
+    life_attack(&game, 2, 1u << 1, 1, 0);
+    CHECK(life_get(now, 2, LIFE_MONARCH) && life_get(now, 2, LIFE_INITIATIVE));
+    /* What kills, before it happens. */
+    CHECK(life_attack_kills(now, 0, 0xE, 14, 0) == 0xC && now->life[2] == 14);
+    CHECK(life_attack_kills(now, 0, 1u << 1, 10, LIFE_ATTACK_POISON) == 1u << 1);
+    CHECK(life_attack_kills(now, 0, 1u << 1, 9, LIFE_ATTACK_POISON) == 0);
+    life_attack(&game, 0, 0xC, 14, 0);
+    CHECK(life_winner(now) == -1);
+    life_attack(&game, 0, 1u << 1, 50, 0);
+    CHECK(life_winner(now) == 0);
+    CHECK(life_attack_kills(now, 0, 0xE, 5, 0) == 0);  /* already out */
+    life_add(&game, 0, LIFE_TOTAL, -99);
+    CHECK(life_winner(now) == -1);
 }
 
 static void test_life_rules(void)
@@ -909,6 +955,7 @@ static void test_life_rules(void)
     CHECK(now->life[0] == 40 && now->life[1] == 40 && now->life[3] == 40 && life_worst_commander(now, 1) == 0);
     /* Poison takes no life, but still counts for the commander. */
     life_attack(&game, 0, 1u << 1, 4, LIFE_ATTACK_POISON | LIFE_ATTACK_COMMANDER);
+    test_life_attack_rules();
     CHECK(now->life[1] == 40 && life_get(now, 1, LIFE_POISON) == 4 && life_worst_commander(now, 1) == 4);
 
     /* The turn skips who is out, and the round still ends where it began. */
@@ -983,6 +1030,9 @@ static void test_life_rules(void)
 
 static uint32_t first_player(void) { return 0; }
 
+/* On the table a change is also the button that takes it back. */
+#define CHANGED AR_ICON_UNDO " "
+
 static void open_life(void)
 {
     CHECK(ar_app_open(&app_life));
@@ -1010,6 +1060,7 @@ static void press_long(int x, int y)
 /* For a list that is longer than the display. */
 static void find_and_tap(const char *text)
 {
+    if (!sees(text)) fprintf(stderr, "not on screen: %s\n", text);
     CHECK(sees(text));
     lv_obj_scroll_to_view(lv_obj_get_parent(find_label(lv_screen_active(), text)), false);
     run_for(100);
@@ -1018,32 +1069,78 @@ static void find_and_tap(const char *text)
 
 static void open_menu(void)
 {
-    tap(180, 180);
+    press_long(180, 180);
     CHECK(sees("Passar"));
+}
+
+/* A tap chooses, and only the button goes on. */
+static void choose_mode(const char *mode)
+{
+    CHECK(sees("Como vão jogar?"));
+    tap_text(mode);
+    CHECK(sees("Como vão jogar?"));
+    tap_text("Continuar");
 }
 
 static void begin_life(const char *players, const char *start)
 {
+    bool solo = strcmp(players, "1") == 0;
+
     sim_random = first_player;
-    tap_text(players);
+    choose_mode(solo ? "Só eu" : "Todos\nneste");
+    if (!solo) tap_text(players);
     tap_text(start);
+    if (!solo) {
+        tap_text("Continuar");
+        if (sees("Dois por lado")) tap_text("Dois por lado");
+        tap_text("Todos na mesa");
+    }
     tap_text("Começar");
-    if (strcmp(players, "4") == 0) tap_text("Um em\ncada ponta");
     run_for(5000);
     sim_random = NULL;
+}
+
+static int turn_of_page(void)
+{
+    for (int turn = 1; turn < 10; turn++) {
+        for (int seconds = 0; seconds < 60; seconds++) {
+            char text[32];
+            snprintf(text, sizeof(text), "Vez %d • 0:%02d", turn, seconds);
+            if (sees(text)) return turn;
+        }
+    }
+    return 0;
 }
 
 static void test_life_app(void)
 {
     open_life();
-    CHECK(sees("Nova partida") && sees("Voltar") && sees("Vida inicial: 40"));
+    CHECK(sees("Como vão jogar?") && sees("Voltar"));
+    /* The knob chooses too, and the next page can come back. */
+    turn(-1);
+    tap_text("Continuar");
+    CHECK(sees("Nova partida") && !sees("Jogadores") && sees("Vida inicial: 40"));
+    tap_text("Voltar");
+    choose_mode("Cada um\nno seu");
+    CHECK(sees("Criar sala"));
+    tap_text("Voltar");
+    choose_mode("Todos\nneste");
+    CHECK(sees("Nova partida") && sees("Jogadores") && sees("Vida inicial: 40") && !sees("1"));
     turn(-5);
     CHECK(sees("Vida inicial: 35"));
     tap_text("2");
     tap_text("20");
     sim_random = first_player;
+    tap_text("Continuar");
+    /* Choosing a picture stays on the page, and the knob still turns it. */
+    tap_text("Um por vez");
+    turn(1);
+    CHECK(sees("Gire para trocar de lugar"));
+    turn(-1);
+    tap_text("Todos na mesa");
+    CHECK(sees("Gire para trocar de lugar"));
     tap_text("Começar");
-    CHECK(sees("20") && !sees("Nova partida") && !sees("Começa"));
+    CHECK(sees("20") && !sees("Gire para trocar de lugar") && !sees("Começa"));
     turn(3);  /* nobody was chosen */
     CHECK(!sees("23"));
     run_for(2000);
@@ -1057,9 +1154,9 @@ static void test_life_app(void)
     CHECK(sees("20") && !sees("Jogador 1"));
     turn(-2);
     turn(-3);
-    CHECK(sees("15") && sees("-5"));
+    CHECK(sees("15") && sees(CHANGED "-5"));
     run_for(3000);
-    CHECK(!sees("-5"));
+    CHECK(!sees(CHANGED "-5"));
 
     /* - and + are where each person reads them: the other side is turned. */
     tap(250, 278);
@@ -1074,8 +1171,16 @@ static void test_life_app(void)
     CHECK(sees("19") && sees("14"));
     run_for(3000);
 
-    /* The second tap opens the player. */
+    /* A finger that misses the + a little still counts, and one that hits the
+     * number never leaves the table. Only holding opens the player. */
+    tap(145, 82);
+    CHECK(sees("20") && !sees("Jogador 2"));
+    tap(215, 82);
     tap(180, 82);
+    tap(180, 82);
+    CHECK(sees("19") && !sees("Jogador 2"));
+    run_for(3000);
+    press_long(180, 82);
     CHECK(sees("Jogador 2") && sees("19"));
     tap_text("Desfazer");
     CHECK(sees("20"));
@@ -1144,7 +1249,7 @@ static void test_life_app(void)
     tap_text("Cmd");
     tap_text("Vínculo");
     tap_text("Aplicar");
-    CHECK(sees("52") && sees("34") && sees("40") && sees("+12") && sees("-6"));
+    CHECK(sees("52") && sees("34") && sees("40") && sees(CHANGED "+12") && sees(CHANGED "-6"));
     turn(1);  /* a move of its own */
     CHECK(sees("53"));
     run_for(3000);
@@ -1159,9 +1264,9 @@ static void test_life_app(void)
     tap_text("Desfazer");
     CHECK(sees("40") && !sees("34") && !sees("52") && !sees("#F7A56C J1 " AR_ICON_FIST "# 6"));
 
-    /* Turns: hold the centre, or the menu. */
-    for (int i = 0; i < 4; i++) press_long(180, 180);
-    CHECK(sees("2"));
+    /* Turns: tap on the centre, or the menu. */
+    for (int i = 0; i < 4; i++) tap(180, 180);
+    CHECK(sees("2 " AR_ICON_NEXT));
     open_menu();
     CHECK(sees("Vez 2 • 0:00"));
     tap_text("Passar");
@@ -1178,11 +1283,11 @@ static void test_life_app(void)
     /* Two per side: the corners belong to someone else. */
     open_menu();
     find_and_tap("Lugares");
-    CHECK(sees("Lugares na mesa"));
-    tap_text("Voltar");
-    CHECK(sees("Passar"));
-    find_and_tap("Lugares");
-    tap_text("Dois de\ncada lado");
+    CHECK(sees("Gire para trocar de lugar"));
+    tap_text("Um por lado");
+    tap_text("Todos na mesa");
+    CHECK(sees("Gire para trocar de lugar"));
+    tap_text("Pronto");
     tap(262, 242);
     turn(-7);
     press_long(262, 242);
@@ -1212,7 +1317,7 @@ static void test_life_app(void)
     tap_text("Mesa");
     run_for(3000);
     CHECK(sees("#B088F4 J2 " AR_ICON_FIST "# 2  #3DDC84 " AR_ICON_SKULL "# 3  ..."));
-    tap(180, 324);
+    tap(107, 281);
     CHECK(sees("Jogador 1: 38") && sees("Monarca") && sees("Energia") && !sees("Comida"));
     tap_text("Veneno");
     turn(-3);
@@ -1274,8 +1379,16 @@ static void test_life_app(void)
     open_menu();
     find_and_tap("Nova");
     begin_life("1", "40");
-    CHECK(sees("Jogador 1") && sees("Menu") && !sees("Atacar"));
-    tap_text("Contad.");
+    CHECK(sees("J1") && sees(AR_ICON_LIST) && !sees(AR_ICON_TARGET) && !sees("J2"));
+    /* The turns count, and there is nobody to pass them to. */
+    tap_text("Passar");
+    CHECK(turn_of_page() == 2);
+    tap_text(AR_ICON_UNDO);
+    CHECK(turn_of_page() == 1);
+    tap_text(AR_ICON_PEOPLE);
+    CHECK(sees("Nome"));
+    tap_text("Pronto");
+    tap_text(AR_ICON_SKULL);
     CHECK(sees("Cmd J2") && sees("Cmd J4"));
     tap_text("Cmd J4");
     turn(3);
@@ -1287,7 +1400,7 @@ static void test_life_app(void)
 #ifdef HAS_HEAP_COUNT
     run_for(AR_STORAGE_DELAY_MS + 100);
     open_life();
-    tap_text("Menu");
+    tap_text(AR_ICON_LIST);
     find_and_tap("Nova");
     begin_life("4", "40");
     CHECK(ar_nav_pop());
@@ -1312,9 +1425,9 @@ static void test_life_app(void)
 static void new_table(const char *players)
 {
     open_life();
-    if (sees("Menu")) tap_text("Menu");
-    else if (!sees("Nova partida")) open_menu();
-    if (!sees("Nova partida")) find_and_tap("Nova");
+    if (sees(AR_ICON_LIST)) tap_text(AR_ICON_LIST);
+    else if (!sees("Como vão jogar?")) open_menu();
+    if (!sees("Como vão jogar?")) find_and_tap("Nova");
     begin_life(players, "40");
 }
 
@@ -1523,7 +1636,7 @@ static void test_life_hold_for_ten(void)
     run_for(40);
     sim_pointer.pressed = false;
     run_for(200);
-    CHECK(sees("61") && sees("+21") && !sees("Jogador 1 ataca") && !sees("Jogador 1"));
+    CHECK(sees("61") && sees(CHANGED "+21") && !sees("Jogador 1 ataca") && !sees("Jogador 1"));
     press_long(110, 278);
     CHECK(sees("51"));
     /* The other side is turned: its - is on the right. */
@@ -1546,7 +1659,7 @@ static void test_life_hold_for_ten(void)
 static void test_life_menu_turns(void)
 {
     new_table("4");
-    tap(180, 180);
+    press_long(180, 180);
     CHECK(place_of("Mesa").y > 280);  /* player 1, whose turn it is */
     tap_text("Mesa");
     slide(180, 180, 180, 80);
@@ -1558,8 +1671,8 @@ static void test_life_menu_turns(void)
     CHECK(place_of("Mesa").y < 80);
     find_and_tap("Lugares");
     /* The picture still matches the table: player 1 is at the bottom. */
-    CHECK(place_of("Lugares na mesa").y > 280 && place_of("1").y > place_of("3").y);
-    tap_text("Voltar");
+    CHECK(place_of("Gire para trocar de lugar").y > 280 && place_of("J1").y > place_of("J3").y);
+    tap_text("Pronto");
     swipe(280, 330, 80, 330);
     CHECK(at("app") && !sees("Passar"));
     slide(180, 180, 80, 180);
@@ -1567,21 +1680,210 @@ static void test_life_menu_turns(void)
     tap_text("Mesa");
     slide(180, 180, 280, 180);
     CHECK(place_of("Mesa").x > 280);
-    /* The next one: a simple tap follows the turn. */
+    /* The next one: holding follows the turn. */
     tap_text("Passar");
-    tap(180, 180);
+    press_long(180, 180);
     CHECK(place_of("Mesa").x < 80);
     tap_text("Mesa");
-    /* Holding still passes the turn, and opens nothing. */
-    press_long(180, 180);
-    CHECK(!sees("Passar"));
+    /* A tap passes the turn, says to whom, and opens nothing. */
+    CHECK(!sees("Sua vez"));
     tap(180, 180);
+    CHECK(!sees("Passar") && place_of("Sua vez").y < 80);
+    run_for(3000);
+    CHECK(!sees("Sua vez"));
+    press_long(180, 180);
     CHECK(place_of("Mesa").y < 80);
     CHECK(ar_nav_pop());
     run_for(100);
 }
 
+/* The dice open over a game, turned to the reader, and leave it as it was. */
+static void test_life_dice(void)
+{
+    new_table("4");
+    slide(180, 180, 180, 80);
+    tap_text("Dados");
+    run_for(300);
+    CHECK(sees("D6") && sees("Toque para jogar") && place_of("Mesa").y < 80);
+    sim_random = always_3;
+    roll();
+    CHECK(sees("D6: 4") && place_of("D6: 4").y > 280);
+    turn(1);
+    CHECK(sees("D8"));
+    /* Leaving in the middle of a roll. */
+    tap(180, 160);
+    run_for(200);
+    CHECK(ar_nav_pop());
+    run_for(100);
+    sim_random = NULL;
+    CHECK(ar_app_open(&app_life));
+    run_for(300);
+    slide(180, 180, 180, 80);
+    tap_text("Dados");
+    CHECK(sees("D8"));
+    tap_text("Mesa");
+    CHECK(at("app") && !sees("D8") && sees("40") && !sees("41"));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
 /* An ended game is gone, but not the names. */
+/* One tap on what changed takes it back, without leaving the table. */
+static void test_life_undo_on_table(void)
+{
+    new_table("4");
+    tap(180, 286);
+    turn(-7);
+    CHECK(sees("33") && sees(CHANGED "-7"));
+    tap(180, 325);
+    CHECK(at("app") && !sees("33") && !sees(CHANGED "-7") && sees("40") && !sees("Passar"));
+    /* An attack on everyone goes back whole, from any of them. */
+    slide(180, 290, 180, 182);
+    turn(4);
+    tap_text("Aplicar");
+    CHECK(sees("35") && sees(CHANGED "-5"));
+    tap(35, 180);
+    CHECK(!sees("35"));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+static void test_life_exact(void)
+{
+    new_table("2");
+    press_long(180, 286);
+    tap_text("40");
+    CHECK(sees("Vida: 40") && place_of("Vida: 40").y < 80);
+    tap_text("Pronto");  /* nothing typed changes nothing */
+    CHECK(sees("Jogador 1") && sees("40"));
+    tap_text("40");
+    tap_text("1");
+    tap_text("2");
+    tap_text("5");
+    CHECK(sees("125"));
+    tap_text("7");  /* 1257 is too much */
+    CHECK(sees("125"));
+    tap_text(AR_ICON_BACKSPACE);
+    CHECK(sees("12"));
+    turn(1);
+    CHECK(sees("13"));
+    tap_text("Pronto");
+    CHECK(sees("Jogador 1") && sees("13") && sees("-27"));
+    tap_text("Desfazer");
+    CHECK(sees("40"));
+    tap_text("40");
+    tap_text("7");
+    tap_text("Voltar");
+    CHECK(sees("40") && !sees("7"));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+static void test_life_attack_page(void)
+{
+    new_table("4");
+    slide(180, 290, 180, 182);
+    CHECK(sees("Jogador 1 ataca") && sees("1"));
+    tap_text("Vínculo");
+    CHECK(sees("Vínculo"));
+    tap_text("Vínculo");
+    CHECK(sees("Dreno") && sees("Cada um perde, você ganha 1"));
+    /* With one target they are the same. */
+    tap_text("J2");
+    tap_text("J3");
+    CHECK(!sees("Dreno") && sees("Vínculo"));
+    turn(39);
+    CHECK(sees("40") && sees("Letal: J4"));
+    turn(-40);
+    CHECK(sees("+1") && sees("Cura") && !sees("Letal: J4"));
+    turn(-4);
+    tap_text("Aplicar");
+    CHECK(sees("45") && sees(CHANGED "+5"));
+    run_for(3000);
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* The end shows by itself, can be refused, and is remembered. */
+static void test_life_over(void)
+{
+    new_table("2");
+    tap(180, 74);
+    turn(-40);
+    CHECK(sees("0") && !sees("venceu a partida"));
+    run_for(6000);
+    CHECK(sees("Jogador 1") && sees("venceu a partida") && sees("Gire para mudar o vencedor"));
+    tap_text("Voltar");
+    CHECK(sees("Venceu") && sees("Derrotado"));
+    run_for(8000);
+    CHECK(!sees("venceu a partida"));  /* it was already told */
+    /* Back to life and out again: a new end. */
+    tap(180, 74);
+    turn(3);
+    run_for(3000);
+    turn(-3);
+    run_for(6000);
+    CHECK(sees("venceu a partida"));
+    turn(1);
+    CHECK(sees("Jogador 2"));
+    turn(1);
+    CHECK(sees("Empate") && sees("ninguém venceu"));
+    turn(-1);
+    sim_random = first_player;
+    tap_text("De novo");
+    CHECK(sees("40") && !sees("0"));
+    run_for(6000);
+
+    /* From the menu, with whoever is ahead. */
+    tap(180, 286);
+    turn(-1);
+    run_for(3000);
+    open_menu();
+    find_and_tap("Fim");
+    CHECK(sees("Jogador 2") && sees("venceu a partida"));
+    turn(1);
+    CHECK(sees("Empate"));
+    tap_text("De novo");
+    run_for(6000);
+    open_menu();
+    tap_text("Resumo");
+    tap_text("Partidas");
+    CHECK(sees("Empate") && sees("Jogador 2 venceu") && place_of("Empate").y < place_of("Jogador 2 venceu").y);
+    /* They are still there after the app closes. */
+    CHECK(ar_nav_pop());
+    run_for(3000);
+    open_life();
+    open_menu();
+    tap_text("Resumo");
+    tap_text("Partidas");
+    CHECK(sees("Jogador 2 venceu"));
+    tap_text("Apagar");
+    CHECK(sees("Jogador 2 venceu"));
+    tap_text("Apagar?");
+    CHECK(!sees("Jogador 2 venceu") && sees("Nenhuma partida ainda"));
+    /* Only the last ten are kept, the newest first. */
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    for (int i = 0; i < 11; i++) {
+        open_menu();
+        find_and_tap("Fim");
+        if (i == 10) turn(1);
+        tap_text("De novo");
+        run_for(6000);
+    }
+    open_menu();
+    tap_text("Resumo");
+    tap_text("Partidas");
+    CHECK(sees("Jogador 1 venceu") && place_of("Jogador 1 venceu").y < place_of("Empate").y);
+    CHECK(lv_obj_get_child_count(lv_obj_get_parent(lv_obj_get_parent(find_label(lv_screen_active(), "Empate")))) == 10);
+    tap_text("Apagar");
+    tap_text("Apagar?");
+    sim_random = NULL;
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
 static void test_life_end_game(void)
 {
     new_table("2");
@@ -1593,11 +1895,11 @@ static void test_life_end_game(void)
     tap_text("Encerrar partida");
     CHECK(at("home"));
     open_life();
-    CHECK(sees("Nova partida") && sees("Voltar") && !sees("33"));
+    CHECK(sees("Como vão jogar?") && sees("Voltar") && !sees("33"));
     tap_text("Voltar");
     CHECK(at("home"));
     open_life();
-    CHECK(sees("Nova partida"));
+    CHECK(sees("Como vão jogar?"));
     begin_life("2", "40");
     CHECK(sees("40") && !sees("33"));
     CHECK(ar_nav_pop());
@@ -1610,14 +1912,17 @@ static void test_life_seating(void)
     new_table("2");
     open_menu();
     find_and_tap("Nova");
+    choose_mode("Todos\nneste");
     tap_text("4");
-    tap_text("Começar");
-    CHECK(sees("Lugares na mesa") && !sees("Vida inicial: 40"));
+    tap_text("Continuar");
+    CHECK(sees("Gire para trocar de lugar") && !sees("Vida inicial: 40"));
     /* Nothing began yet. */
     tap_text("Voltar");
     CHECK(sees("Vida inicial: 40"));
+    tap_text("Continuar");
+    tap_text("Um por lado");
+    tap_text("Todos na mesa");
     tap_text("Começar");
-    tap_text("Dois de\ncada lado");
     run_for(5000);
     /* The two at the bottom read it upright, and the two at the top do not. */
     press_long(90, 242);
@@ -1648,12 +1953,260 @@ static void test_life_seating(void)
     run_for(100);
 }
 
+static bool near_to(const char *text, int x, int y)
+{
+    lv_point_t at = place_of(text);
+    return LV_ABS(at.x - x) < 30 && LV_ABS(at.y - y) < 30;
+}
+
+static void turn_seats(int detents)
+{
+    turn(detents);
+    run_for(400);
+}
+
+/* The knob moves everyone around the table, and the device remembers it. */
+static void test_life_turned_seats(void)
+{
+    new_table("2");
+    open_menu();
+    find_and_tap("Nova");
+    choose_mode("Todos\nneste");
+    tap_text("4");
+    tap_text("Continuar");
+    turn_seats(1);
+    tap_text("Horário");
+    CHECK(sees("Anti-hor."));
+    /* Leaving changes nothing in the game that goes on. */
+    tap_text("Voltar");
+    tap_text("Voltar");
+    tap_text("Mesa");
+    CHECK(near_to("J1", 180, 235));
+    open_menu();
+    CHECK(sees("Horário"));
+    find_and_tap("Nova");
+    sim_random = first_player;
+    choose_mode("Todos\nneste");
+    tap_text("4");
+    tap_text("Continuar");
+    CHECK(sees("Horário"));
+    /* The picture turns on the way: halfway, player 1 is in neither place. */
+    lv_point_t from = place_of("J1");
+    ar_event_post(AR_EVENT_KNOB, 1);
+    run_for(100);
+    lv_point_t halfway = place_of("J1");
+    run_for(400);
+    lv_point_t to = place_of("J1");
+    CHECK(halfway.x < from.x - 2 && halfway.y > to.y + 2 && to.x < from.x && to.y < from.y);
+    /* A fast turn passes by everyone and ends in a place. */
+    turn_seats(5);
+    turn_seats(-5);
+    CHECK(place_of("J1").x == to.x && place_of("J1").y == to.y);
+    tap_text("Horário");
+    tap_text("Todos na mesa");
+    tap_text("Começar");
+    run_for(5000);
+    sim_random = NULL;
+    /* One place clockwise: from the bottom to the left. */
+    CHECK(near_to("J1", 125, 180) && near_to("J4", 180, 235));
+    tap(180, 278);
+    turn(-3);
+    press_long(180, 278);
+    CHECK(sees("Jogador 4") && sees("37") && place_of("Jogador 4").y < 80);
+    tap_text("Mesa");
+    /* The turns go the other way: from player 1 to player 4. */
+    tap(180, 180);
+    press_long(180, 180);
+    CHECK(place_of("Mesa").y > 280);
+
+    /* From the menu it changes at once, and the page stays with its reader. */
+    find_and_tap("Lugares");
+    CHECK(place_of("J4").y > place_of("J2").y && place_of("37").y > place_of("J2").y);
+    turn_seats(-1);
+    CHECK(place_of("Gire para trocar de lugar").y < 80 && place_of("J1").y > place_of("J3").y);
+    tap_text("Pronto");
+    CHECK(near_to("J1", 180, 235) && sees("37"));
+    open_menu();
+    find_and_tap("Lugares");
+    turn_seats(-1);
+    tap_text("Um por lado");
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    CHECK(ar_nav_pop());
+    run_for(100);
+    open_life();
+    /* Player 2 is now where player 1 begins. */
+    press_long(90, 242);
+    CHECK(sees("Jogador 2"));
+    tap_text("Mesa");
+
+    /* With fewer people the places still exist. */
+    CHECK(ar_nav_pop());
+    run_for(100);
+    new_table("3");
+    press_long(180, 278);
+    CHECK(sees("Jogador 1") || sees("Jogador 2") || sees("Jogador 3"));
+    tap_text("Mesa");
+    open_menu();
+    find_and_tap("Lugares");
+    CHECK(sees("Todos na mesa") && !sees("Um por lado") && !sees("Dois por lado"));
+    for (int i = 0; i < 3 && place_of("J1").y < 180; i++) turn_seats(1);
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    press_long(180, 278);
+    CHECK(sees("Jogador 1"));
+    tap_text("Mesa");
+
+    /* As it was, for the next test. */
+    CHECK(ar_nav_pop());
+    run_for(100);
+    new_table("4");
+    open_menu();
+    find_and_tap("Lugares");
+    tap_text("Anti-hor.");
+    CHECK(sees("Horário"));
+    for (int i = 0; i < 4 && place_of("J1").y < place_of("J3").y + 20; i++) turn_seats(1);
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    CHECK(near_to("J1", 180, 235));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* An arrow at the edge opens the menu for who sits there. */
+static void test_life_arrows(void)
+{
+    static const lv_point_t edges[] = {{180, 344}, {16, 180}, {180, 16}, {344, 180}};
+    static const lv_point_t pairs[] = {{18, 206}, {18, 154}, {342, 154}, {342, 206}};
+
+    new_table("4");
+    for (int i = 0; i < 4; i++) {
+        tap(edges[i].x, edges[i].y);
+        CHECK(sees("Passar"));
+        CHECK(LV_ABS(place_of("Mesa").x - edges[i].x) < 60 && LV_ABS(place_of("Mesa").y - edges[i].y) < 60);
+        tap_text("Mesa");
+    }
+    CHECK(sees("40") && !sees("41") && !sees("39"));
+    open_menu();
+    find_and_tap("Lugares");
+    tap_text("Um por lado");
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    for (int i = 0; i < 4; i++) {
+        tap(pairs[i].x, pairs[i].y);
+        CHECK(sees("Passar") && (place_of("Mesa").y > 180) == (i == 0 || i == 3));
+        tap_text("Mesa");
+    }
+    CHECK(sees("40") && !sees("41") && !sees("39"));
+    open_menu();
+    find_and_tap("Lugares");
+    tap_text("Dois por lado");
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* The centre of the table has the time of this game. */
+static void test_life_clock(void)
+{
+    char text[12];
+
+    new_table("2");  /* 5 seconds pass here */
+    CHECK(sees("0:05"));
+    run_for(2000);
+    CHECK(sees("0:07"));
+    life_clock_text(59 * 60 + 59, text, sizeof(text));
+    CHECK(strcmp(text, "59:59") == 0);
+    life_clock_text(3725, text, sizeof(text));
+    CHECK(strcmp(text, "1h02") == 0);
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+static int turn_clock(void)
+{
+    for (int seconds = 0; seconds < 60; seconds++) {
+        char text[32];
+        snprintf(text, sizeof(text), "Vez 1 • 0:%02d", seconds);
+        if (sees(text)) return seconds;
+    }
+    return -1;
+}
+
+/* One life at a time, of whose turn it is. */
+static void test_life_one_at_a_time(void)
+{
+    new_table("2");
+    open_menu();
+    find_and_tap("Nova");
+    sim_random = first_player;
+    choose_mode("Todos\nneste");
+    tap_text("4");
+    tap_text("Continuar");
+    tap_text("Um por vez");
+    tap_text("Começar");
+    /* First, who begins. */
+    CHECK(sees("J1") && !sees(AR_ICON_SKULL));
+    run_for(7000);
+    sim_random = NULL;
+    CHECK(sees(AR_ICON_SKULL) && sees("J1") && sees("J2") && sees("J4") && place_of("Passar").y > 280);
+    turn(-4);
+    CHECK(sees("36") && sees("-4"));
+    run_for(3000);
+    CHECK(!sees("-4"));
+    /* Another life: a tap on it, turned to its owner. */
+    tap_text("J3");
+    CHECK(sees("Jogador 3") && place_of("Jogador 3").y > 280);
+    turn(5);
+    CHECK(sees("45"));
+    tap_text("Pronto");
+    CHECK(sees(AR_ICON_SKULL) && sees("36") && place_of("J1").y < 180);
+    tap_text(AR_ICON_SKULL);
+    CHECK(sees("Jogador 1: 36"));
+    tap_text("Pronto");
+    CHECK(sees("Passar") && sees("36"));
+    /* The attack comes from whose turn it is. */
+    tap_text(AR_ICON_TARGET);
+    CHECK(sees("Jogador 1 ataca"));
+    turn(2);
+    tap_text("Aplicar");
+    CHECK(sees(AR_ICON_SKULL) && sees("37") && sees("-3"));
+    /* The next one, and the page turns to them. */
+    tap_text("Passar");
+    CHECK(sees("J1") && sees("37") && place_of("Passar").x < 100);
+    /* The clock of the game goes on here too. */
+    int seconds = turn_clock();
+    run_for(2000);
+    CHECK(seconds > 0 && turn_clock() == seconds + 2);
+    tap_text(AR_ICON_LIST);
+    tap_text("Desfazer");
+    CHECK(sees("36") && place_of("Passar").y > 280);
+    tap_text("Passar");
+    CHECK(place_of("Passar").x < 100);
+    /* Undoing the turn on the page itself goes back to who had it. */
+    tap_text(AR_ICON_UNDO);
+    CHECK(sees("36") && place_of("Passar").y > 280);
+    /* It stays after a restart, and for the next game. */
+    CHECK(ar_nav_pop());
+    run_for(100);
+    open_life();
+    CHECK(sees(AR_ICON_SKULL) && sees("36"));
+    tap_text(AR_ICON_LIST);
+    find_and_tap("Lugares");
+    tap_text("Todos na mesa");
+    tap_text("Pronto");
+    CHECK(sees("J1") && sees("J2") && sees("J3") && sees("J4") && !sees(AR_ICON_SKULL));
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
 static void test_life_times(void)
 {
     new_table("2");  /* 5 seconds pass here */
     run_for(15000);  /* longer, and the display rests */
-    press_long(180, 180);
-    run_for(10000);
+    tap(180, 180);
+    run_for(10700);
     tap(180, 278);
     turn(-10);
     slide(180, 180, 180, 280);  /* read from the bottom */
@@ -2358,8 +2911,9 @@ static bool same_order(const settings_seen_t *a, const settings_seen_t *b)
 static void play_a_little(void)
 {
     open_life();
+    tap_text("Continuar");
+    tap_text("Continuar");
     tap_text("Começar");
-    tap_text("Um em\ncada ponta");
     run_for(5000);
     press_long(180, 278);
     tap_text("Contad.");
@@ -2377,7 +2931,7 @@ static void find_the_game(void)
 static void find_no_game(void)
 {
     open_life();
-    CHECK(sees("Nova partida") && sees("Voltar"));
+    CHECK(sees("Como vão jogar?") && sees("Voltar"));
 }
 
 /* Life and commander damage are one value: never one without the other. */
@@ -2605,14 +3159,29 @@ static void do_read_code(void)
 
 static void do_type_code(void)
 {
-    for (const char *digit = room->code; *digit != '\0'; digit++) tap_text((char[2]){*digit, '\0'});
+    lv_obj_t *keys[10];
+
+    /* Found before typing: after a "1", the display shows a "1" too. */
+    for (int i = 0; i < 10; i++) {
+        keys[i] = find_label(lv_screen_active(), (char[2]){(char)('0' + i), '\0'});
+        CHECK(keys[i] != NULL);
+    }
+    for (const char *digit = room->code; *digit != '\0'; digit++) {
+        lv_area_t area;
+        lv_obj_get_coords(keys[*digit - '0'], &area);
+        tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
+    }
 }
 
 static void enter_room(int index)
 {
     tell(index, do_open, 0);
-    if (!seen_on(index, "Sala")) CHECK(!"no way into the room");
-    tap_on(index, "Sala");
+    if (seen_on(index, "Como vão jogar?")) {
+        tap_on(index, "Cada um\nno seu");
+        tap_on(index, "Continuar");
+    } else {
+        tap_on(index, "Sala");
+    }
     CHECK(seen_on(index, "Criar sala") && seen_on(index, "Um aparelho por pessoa.\nTodos veem seu nome e vida."));
     tap_on(index, "Entrar com código");
     tell(index, do_type_code, 0);
@@ -2641,7 +3210,7 @@ static void do_name(void)
 
 static void do_attack_all_with_4(void)
 {
-    tap_text("Atacar");
+    tap_text(AR_ICON_TARGET);
     turn(3);
     tap_text("Aplicar");
 }
@@ -2664,8 +3233,10 @@ static void do_find_old_game(void)
     run_for(100);
 }
 
+/* The messages take real time, which passes slower than the time of the devices. */
 #define CHECK_ROOM(condition) \
     do { \
+        for (int tries_ = 0; tries_ < 10 && !(condition); tries_++) together(100); \
         if (!(condition)) { \
             for (int i_ = 0; i_ < ROOM_DEVICES; i_++) if (device[i_].process > 0) tell(i_, do_print, 0); \
             CHECK(condition); \
@@ -2685,13 +3256,15 @@ static void test_life_room(void)
     /* Nobody has opened a room yet. */
     tell(0, do_open, 0);
     shot(0, "1-nova");
-    tap_on(0, "Sala");
+    tap_on(0, "Cada um\nno seu");
+    tap_on(0, "Continuar");
     shot(0, "2-sala");
     snprintf(room->text, sizeof(room->text), "ANA");
     tell(0, do_name, 0);
-    strcpy(room->code, "12345678");
+    strcpy(room->code, "11223344");
     tell(2, do_open, 0);
-    tap_on(2, "Sala");
+    tap_on(2, "Cada um\nno seu");
+    tap_on(2, "Continuar");
     tap_on(2, "Entrar com código");
     tell(2, do_type_code, 0);
     together(300);
@@ -2704,7 +3277,7 @@ static void test_life_room(void)
     CHECK_ROOM(seen_on(0, "Esperando alguém entrar"));  /* not alone */
     tell(0, do_read_code, 0);
     tell(1, do_open, 0);
-    tap_on(1, "Menu");
+    tap_on(1, AR_ICON_LIST);
     tap_on(1, "Sala");
     tap_on(1, "Entrar com código");
     tell(1, do_type_code, 0);
@@ -2721,17 +3294,17 @@ static void test_life_room(void)
     /* Each one sees its own life and the life of the others. */
     tap_on(0, "30");
     tap_on(0, "Começar");
-    for (int i = 0; i < 3; i++) CHECK_ROOM(seen_on(i, "30") && seen_on(i, "Passar") && seen_on(i, "Contad."));
-    CHECK_ROOM(!seen_on(0, "ANA") && seen_on(1, "ANA") && seen_on(2, "ANA") && seen_on(0, "J2") && seen_on(0, "J3"));
+    for (int i = 0; i < 3; i++) CHECK_ROOM(seen_on(i, "30") && seen_on(i, "Passar") && seen_on(i, AR_ICON_SKULL));
+    CHECK_ROOM(seen_on(0, "ANA") && seen_on(1, "ANA") && seen_on(2, "ANA") && seen_on(0, "J2") && seen_on(0, "J3"));
     together(3000);
     turn_on(1, -7);
-    CHECK_ROOM(seen_on(1, "23") && seen_on(1, "-7") && seen_on(0, "23 -7") && seen_on(2, "23 -7"));
+    CHECK_ROOM(seen_on(1, "23") && seen_on(1, "-7") && seen_on(0, "23") && seen_on(0, "-7") && seen_on(2, "-7") && !seen_on(0, "J2"));
     shot(1, "6-perdeu-7");
     shot(0, "7-dono-ve");
     together(3000);
-    CHECK_ROOM(seen_on(0, "23") && !seen_on(0, "23 -7"));
+    CHECK_ROOM(seen_on(0, "23") && !seen_on(0, "-7") && seen_on(0, "J2"));
     turn_on(0, 2);
-    CHECK_ROOM(seen_on(0, "32") && seen_on(1, "32 +2"));
+    CHECK_ROOM(seen_on(0, "32") && seen_on(1, "32") && seen_on(1, "+2"));
     together(3000);
 
     /* An attack from a guest. It aims at the next one, who is device 0. */
@@ -2740,23 +3313,23 @@ static void test_life_room(void)
     for (int i = 0; i < 3; i++) CHECK_ROOM(seen_on(i, "28") && seen_on(i, "23") && seen_on(i, "30"));
 
     /* Counters of a guest, and undo by the host. */
-    tap_on(2, "Contad.");
+    tap_on(2, AR_ICON_SKULL);
     tap_on(2, "Veneno");
     turn_on(2, 3);
     CHECK_ROOM(seen_on(2, "3"));
     tap_on(2, "Pronto");
     together(3000);
     shot(2, "8-marcadores");
-    tap_on(0, "Menu");
+    tap_on(0, AR_ICON_LIST);
     CHECK_ROOM(seen_on(0, "Desfazer") && !seen_on(0, "Mana") && !seen_on(0, "Sair"));
     tap_on(0, "Desfazer");
-    tap_on(2, "Contad.");
+    tap_on(2, AR_ICON_SKULL);
     CHECK_ROOM(!seen_on(2, "3"));
     tap_on(2, "Pronto");
 
     /* A guest cannot undo, and passes only its own turn. */
     for (int i = 0; i < 3; i++) {
-        tap_on(i, "Menu");
+        tap_on(i, AR_ICON_LIST);
         CHECK_ROOM(seen_on(i, "Desfazer") == (i == 0));
         tap_on(i, "Pronto");
     }
@@ -2764,7 +3337,7 @@ static void test_life_room(void)
         for (int i = 0; i < 3; i++) tap_on(i, "Passar");
     }
     /* From 7 to 9 of those taps count, depending on who began. */
-    tap_on(2, "Menu");
+    tap_on(2, AR_ICON_LIST);
     CHECK_ROOM(seen_on(2, "Vez 3 • 0:00") || seen_on(2, "Vez 4 • 0:00"));
     shot(2, "9-menu");
     tap_on(2, "Pronto");
@@ -2772,7 +3345,7 @@ static void test_life_room(void)
     /* The one who goes away finds its seat again, even after a power off. */
     room_turn_off(2);
     together(500);
-    tap_on(0, "Menu");
+    tap_on(0, AR_ICON_LIST);
     tap_on(0, "Sala");
     CHECK_ROOM(seen_on(0, "Partida em andamento") && seen_on(0, "Jogador 3"));
     tap_on(0, "Partida");
@@ -2787,13 +3360,13 @@ static void test_life_room(void)
     CHECK_ROOM(!seen_on(0, "J4") && seen_on(0, "Passar"));
 
     /* A new game with whoever is there. */
-    tap_on(0, "Menu");
+    tap_on(0, AR_ICON_LIST);
     tap_on(0, "Nova");
     tap_on(0, "20");
     tap_on(0, "Começar");
     for (int i = 0; i < 4; i++) CHECK_ROOM(seen_on(i, "20") && !seen_on(i, "23") && seen_on(i, "Passar"));
     turn_on(3, 5);
-    CHECK_ROOM(seen_on(0, "25 +5"));
+    CHECK_ROOM(seen_on(0, "25") && seen_on(0, "+5"));
     shot(0, "11-quatro");
     room_turn_off(3);
 
@@ -2810,11 +3383,11 @@ static void test_life_room(void)
     CHECK_ROOM(seen_on(1, "17") && !seen_on(1, "ANA"));
 
     /* The end for everyone. */
-    tap_on(0, "Menu");
+    tap_on(0, AR_ICON_LIST);
     tap_on(0, "Sala");
     tap_on(0, "Encerrar");
     tap_on(0, "Confirmar");
-    CHECK_ROOM(seen_on(0, "Nova partida") && seen_on(2, "A sala terminou"));
+    CHECK_ROOM(seen_on(0, "Como vão jogar?") && seen_on(2, "A sala terminou"));
     tell(1, do_check_store_has_no_names, 0);
     tell(2, do_check_store_has_no_names, 0);
     room_turn_off(1);
@@ -2857,8 +3430,17 @@ int main(void)
     test_life_decks();
     test_life_hold_for_ten();
     test_life_menu_turns();
+    test_life_dice();
+    test_life_undo_on_table();
+    test_life_exact();
+    test_life_attack_page();
+    test_life_over();
     test_life_end_game();
     test_life_seating();
+    test_life_turned_seats();
+    test_life_arrows();
+    test_life_clock();
+    test_life_one_at_a_time();
     test_life_times();
     test_clock_app();
     test_media_app();

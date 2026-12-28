@@ -31,6 +31,7 @@ typedef struct {
     uint16_t *pixels;
     row_t rows[RADII];
     uint16_t colors[256];
+    uint16_t shades[4][256];  /* the same, between two colours of the display */
     lv_image_dsc_t image;
 } rings_t;
 
@@ -61,8 +62,9 @@ static void find_polar(uint32_t *polar)
     }
 }
 
-/* Dark blue, blue, cyan and almost white. */
-static void mix_colors(uint16_t colors[256])
+/* Dark blue, blue, cyan and almost white. more: 0 to 7, less than one step of
+ * the display. */
+static void mix_colors(uint16_t colors[256], int more)
 {
     static const struct { int at; uint8_t red, green, blue; } stops[] = {
         {0, 0, 0, 0}, {50, 0, 30, 72}, {125, 0, 116, 180}, {200, 56, 208, 246}, {255, 210, 250, 255},
@@ -76,6 +78,10 @@ static void mix_colors(uint16_t colors[256])
         int red = stops[next - 1].red + (stops[next].red - stops[next - 1].red) * (i - from) / length;
         int green = stops[next - 1].green + (stops[next].green - stops[next - 1].green) * (i - from) / length;
         int blue = stops[next - 1].blue + (stops[next].blue - stops[next - 1].blue) * (i - from) / length;
+        red = LV_MIN(red + more, 255);
+        green = LV_MIN(green + more / 2, 255);
+        blue = LV_MIN(blue + more, 255);
+        if (i == 0) red = green = blue = 0;
         colors[i] = (uint16_t)((red >> 3) << 11 | (green >> 2) << 5 | blue >> 3);
     }
 }
@@ -133,6 +139,24 @@ void ar_rings_draw(lv_obj_t *object, const ar_ring_t groups[AR_RING_GROUPS], con
     lv_obj_invalidate(object);
 }
 
+void ar_rings_draw_middle(lv_obj_t *object, const uint8_t *light)
+{
+    rings_t *rings = lv_obj_get_user_data(object);
+    const int first = (SIZE - AR_RINGS_MIDDLE) / 2;
+
+    for (int y = 0; y < AR_RINGS_MIDDLE; y++) {
+        float down = (float)y + 0.5f - AR_RINGS_MIDDLE / 2;
+        int half = (int)sqrtf(AR_RINGS_MIDDLE * AR_RINGS_MIDDLE / 4 - down * down);
+        uint16_t *pixels = rings->pixels + (first + y) * SIZE + first;
+        const uint8_t *line = light + y * AR_RINGS_MIDDLE;
+        /* Neighbours are rounded differently, so slow changes have no steps. */
+        static const uint8_t order[2][2] = {{0, 2}, {3, 1}};
+        const uint16_t *shades[2] = {rings->shades[order[y & 1][0]], rings->shades[order[y & 1][1]]};
+        for (int x = AR_RINGS_MIDDLE / 2 - half; x < AR_RINGS_MIDDLE / 2 + half; x++) pixels[x] = shades[x & 1][line[x]];
+    }
+    lv_obj_invalidate(object);
+}
+
 static void free_rings(rings_t *rings)
 {
     if (rings == NULL) return;
@@ -164,7 +188,8 @@ lv_obj_t *ar_rings_create(lv_obj_t *parent)
     }
     unpack(rings->drawing);
     find_polar(rings->polar);
-    mix_colors(rings->colors);
+    mix_colors(rings->colors, 0);
+    for (int i = 0; i < 4; i++) mix_colors(rings->shades[i], i * 2);
     rings->image = (lv_image_dsc_t){
         .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = SIZE, .h = SIZE, .stride = SIZE * 2},
         .data_size = SIZE * SIZE * 2,

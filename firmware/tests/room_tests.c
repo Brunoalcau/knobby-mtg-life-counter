@@ -336,6 +336,61 @@ static void test_a_stuck_guest_is_left_behind(void)
     CHECK(sent > 0 && sent < 100000 && guests_in() == 0);
 }
 
+/* This process plays a real board: it answers first, never sees the code, and
+ * both sides say something every second. */
+static void test_a_guest_of_a_real_board(void)
+{
+    struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(sim_room_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    const int yes = 1;
+    const uint8_t words[] = {0, 3, 7, 8, 9, 0, 0, 2, 5, 6, 0};
+    uint8_t heard[8];
+
+    turn_off(HOST);
+    turn_off(1);
+    sim_room_board = htonl(INADDR_LOOPBACK);
+    turn_on(1);
+    join(1, "12345678");
+    CHECK(status_of(1).state == AR_ROOM_NOT_FOUND);
+
+    int door = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(setsockopt(door, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) == 0);
+    CHECK(bind(door, (const struct sockaddr *)&address, sizeof(address)) == 0 && listen(door, 1) == 0);
+
+    join(1, "12345678");
+    int guest = accept(door, NULL, NULL);
+    CHECK(guest >= 0 && status_of(1).state == AR_ROOM_JOINING);
+    CHECK(write(guest, "F", 1) == 1);
+    wait_for(1, AR_ROOM_FULL);
+    close(guest);
+
+    join(1, "12345678");
+    guest = accept(door, NULL, NULL);
+    CHECK(guest >= 0 && write(guest, "Y", 1) == 1);
+    wait_for(1, AR_ROOM_JOINED);
+    CHECK(write(guest, words, sizeof(words)) == sizeof(words));
+    CHECK(hear(1, 7, 3) == 0 && hear(1, 5, 2) == 0 && silent(1));
+    CHECK(say(1, 0, 40, 2));
+    CHECK(read(guest, heard, 3) == 3 && heard[0] == 2 && heard[1] == 40 && heard[2] == 41);  /* and no code before */
+    tell(1, (order_t){.action = DO_STATUS, .pass_ms = 1000});
+    CHECK(read(guest, heard, 1) == 1 && heard[0] == 0);
+
+    /* Silent for too long: calls again by itself. */
+    tell(1, (order_t){.action = DO_STATUS, .pass_ms = 3500});
+    CHECK(status_of(1).state == AR_ROOM_LOST);
+    close(guest);
+    tell(1, (order_t){.action = DO_STATUS, .pass_ms = 600});
+    guest = accept(door, NULL, NULL);
+    CHECK(guest >= 0 && write(guest, "Y", 1) == 1);
+    wait_for(1, AR_ROOM_JOINED);
+
+    close(guest);
+    close(door);
+    turn_off(1);
+    sim_room_board = 0;
+    turn_on(1);
+    turn_on(HOST);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -348,6 +403,7 @@ int main(void)
     test_strangers_get_nothing();
     test_the_host_goes_away();
     test_a_stuck_guest_is_left_behind();
+    test_a_guest_of_a_real_board();
     for (int i = 0; i < DEVICES; i++) turn_off(i);
     puts("all room tests passed");
     return 0;

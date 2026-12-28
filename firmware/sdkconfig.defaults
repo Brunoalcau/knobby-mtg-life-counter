@@ -37,8 +37,10 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # Keep evidence of a crash.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 
-# Wi-Fi as a client only. Its task stays off the core that draws the screen.
-CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+# A network of its own only for rooms, always WPA3. The Wi-Fi task stays off the
+# core that draws the screen.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=y
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
 

@@ -234,6 +234,7 @@ void board_start(void)
 {
     ui_task = xTaskGetCurrentTaskHandle();
     if (ar_hal_restart() != AR_RESTART_NORMAL) ESP_LOGW(TAG, "started after a crash, reset reason %d", (int)esp_reset_reason());
+    touch_hold_reset();
     backlight_start();
     store_start();
     board_part_started(AR_PART_STORAGE, store_ready);
@@ -244,5 +245,6 @@ void board_start(void)
     parts[AR_PART_HAPTICS] = haptics_start(touch_bus());
     board_part_started(AR_PART_SPEAKER, speaker_start());
     /* Sources disagree on whether this measures the battery or the 5 V line. */
-    parts[AR_PART_BATTERY] = supply_start() ? AR_PART_LIMITED : AR_PART_FAILED;
+    parts[AR_PART_BATTERY] = AR_PART_LIMITED;
+    if (!supply_start()) parts[AR_PART_BATTERY] = AR_PART_FAILED;
 }

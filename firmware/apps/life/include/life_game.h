@@ -96,7 +96,13 @@ bool life_is_yes_or_no(life_what_t what);
 #define LIFE_ATTACK_COMMANDER (1u << 0)
 #define LIFE_ATTACK_POISON    (1u << 1)  /* poison instead of losing life */
 #define LIFE_ATTACK_LIFELINK  (1u << 2)  /* the attacker gains what was dealt */
+#define LIFE_ATTACK_DRAIN     (1u << 3)  /* gains it once, however many lose it */
+#define LIFE_ATTACK_KINDS     4
+/* A negative amount heals, and has no kind. Whoever takes the hit loses the
+ * monarchy and the initiative to the attacker, but not when it is a drain. */
 void life_attack(life_game_t *game, int from, unsigned targets, int amount, unsigned kind);
+/* Who would be out after it, one bit each. */
+unsigned life_attack_kills(const life_state_t *state, int from, unsigned targets, int amount, unsigned kind);
 
 /* To the next player still in the game. */
 void life_pass_turn(life_game_t *game);
@@ -105,10 +111,15 @@ int life_worst_commander(const life_state_t *state, int player);
 /* Follows the numbers: correcting one can bring a player back. */
 life_outcome_t life_outcome(const life_state_t *state, int player);
 
+/* The only one still in a game of two or more, or -1. */
+int life_winner(const life_state_t *state);
+
 /* Full name of a value, in Portuguese. */
 const char *life_name(life_what_t what);
 /* What a player has, the most dangerous first. Writes at most `most` (1 or more) and returns how many there are. */
 int life_marks(const life_state_t *state, int player, life_what_t *marks, int most);
+/* Short enough for the centre of the table: "12:34", then "1h02". */
+void life_clock_text(uint32_t seconds, char *text, size_t size);
 /* What changed between two states, for the history. */
 void life_describe(const life_state_t *before, const life_state_t *after, const char *const names[LIFE_PLAYERS_MAX],
                    char *text, size_t size);

@@ -105,7 +105,7 @@ static void leave(ar_app_context_t *context, const char *notice)
     restore_table(app);
     app->room.notice = notice;
     if (notice != NULL) life_open_page(context, PAGE_ROOM);
-    else life_open_page(context, app->game.now.players > 0 ? PAGE_TABLE : PAGE_NEW);
+    else life_open_page(context, app->game.now.players > 0 ? PAGE_TABLE : PAGE_MODE);
 }
 
 /* ---------- shared by both sides ---------- */
@@ -269,7 +269,8 @@ static void hear_request(ar_app_context_t *context, int seat, const void *messag
         life_change(context, seat, (life_what_t)request.what, request.amount);
         break;
     case SAY_ATTACK:
-        if (request.amount < 1 || request.amount > LIFE_COUNT_MAX || request.what > 7 || request.targets >> now->players != 0) return;
+        if (request.amount == 0 || request.amount < -LIFE_COUNT_MAX || request.amount > LIFE_COUNT_MAX ||
+            request.what >> LIFE_ATTACK_KINDS != 0 || (request.amount < 0 && request.what != 0) || request.targets >> now->players != 0) return;
         if ((request.targets & ~(1u << seat)) == 0) return;
         life_apply_attack(context, seat, request.targets, request.amount, request.what);
         break;
@@ -554,7 +555,7 @@ static void on_back(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     const life_app_t *app = ar_app_data(context);
-    life_open_page(context, app->game.now.players > 0 ? PAGE_MENU : PAGE_NEW);
+    life_open_page(context, app->game.now.players > 0 ? PAGE_MENU : PAGE_MODE);
 }
 
 static void on_join(lv_event_t *event)
@@ -749,25 +750,51 @@ void life_code_refresh(life_app_t *app)
     lv_obj_set_style_text_color(app->title, lv_color_hex(length > 0 ? AR_COLOR_TEXT : room->notice != NULL ? AR_COLOR_YELLOW : AR_COLOR_MUTED), 0);
 }
 
-void life_code_build(ar_app_context_t *context, lv_obj_t *box)
+void life_add_digits(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_key)
 {
     static const uint8_t keys[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, KEY_ERASE, 0};
-    life_app_t *app = ar_app_data(context);
 
-    app->title = ar_ui_label(box, "", &ar_font_22, AR_COLOR_MUTED);
-    lv_obj_align(app->title, LV_ALIGN_CENTER, 0, -124);
     for (int i = 0; i < (int)sizeof(keys); i++) {
         char digit[2] = {(char)('0' + keys[i]), '\0'};
         bool erases = keys[i] == KEY_ERASE;
-        lv_obj_t *key = ar_ui_pill(box, 76, erases ? AR_ICON_BACKSPACE : digit, on_digit, context);
+        lv_obj_t *key = ar_ui_pill(box, 76, erases ? AR_ICON_BACKSPACE : digit, on_key, context);
         lv_obj_set_user_data(key, (void *)(intptr_t)keys[i]);
         lv_obj_set_style_text_font(lv_obj_get_child(key, 0), erases ? &ar_icons_16 : &ar_font_22, 0);
         lv_obj_align(key, LV_ALIGN_CENTER, (i % 3 - 1) * 84, i / 3 * 49 - 78);
     }
+}
+
+void life_code_build(ar_app_context_t *context, lv_obj_t *box)
+{
+    life_app_t *app = ar_app_data(context);
+
+    app->title = ar_ui_label(box, "", &ar_font_22, AR_COLOR_MUTED);
+    lv_obj_align(app->title, LV_ALIGN_CENTER, 0, -124);
+    life_add_digits(context, box, on_digit);
     life_add_done(context, box, "Voltar", on_cancel_code);
 }
 
 /* ---------- the game, seen by one player ---------- */
+
+/* Without a room, the device belongs to whose turn it is. */
+static int own_seat(const life_app_t *app)
+{
+    return life_in_room(app) ? app->room.seat : app->game.now.turn_player;
+}
+
+#define MINE_LIFE_Y (-4)
+#define RING_RADIUS 112
+#define RING_WIDTH 10
+#define RING_STEPS 27
+#define AROUND 147       /* the buttons and the others, between the ring and the edge */
+#define OTHER_SIZE 56
+
+/* On a circle around the middle, in degrees clockwise from the right. */
+static void put_around(lv_obj_t *object, int angle)
+{
+    lv_obj_align(object, LV_ALIGN_CENTER, AROUND * lv_trigo_cos((int16_t)angle) / LV_TRIGO_SIN_MAX,
+                 AROUND * lv_trigo_sin((int16_t)angle) / LV_TRIGO_SIN_MAX);
+}
 
 static void on_menu(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_MENU); }
 static void on_counters(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_COUNTERS); }
@@ -776,18 +803,32 @@ static void on_marks(lv_event_t *event)
     ar_app_context_t *context = lv_event_get_user_data(event);
     const life_app_t *app = ar_app_data(context);
     life_what_t mark;
-    life_open_page(context, life_marks(&app->game.now, app->room.seat, &mark, 1) > 0 ? PAGE_MARKS : PAGE_COUNTERS);
+    life_open_page(context, life_marks(&app->game.now, own_seat(app), &mark, 1) > 0 ? PAGE_MARKS : PAGE_COUNTERS);
 }
 
 static void on_attack(lv_event_t *event) { life_start_attack(lv_event_get_user_data(event), LIFE_NOBODY); }
-static void on_other(lv_event_t *event) { life_start_attack(lv_event_get_user_data(event), life_index_of(event)); }
+/* In a room the others look after their own life; here it has to be opened. */
+static void on_other(lv_event_t *event)
+{
+    ar_app_context_t *context = lv_event_get_user_data(event);
+    life_app_t *app = ar_app_data(context);
+
+    if (life_in_room(app)) {
+        life_start_attack(context, life_index_of(event));
+        return;
+    }
+    app->player = life_index_of(event);
+    life_open_page(context, PAGE_PLAYER);
+}
 
 static void on_pass(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     const life_app_t *app = ar_app_data(context);
-    if (app->game.now.turn_player == app->room.seat) life_pass(context);
+    if (app->game.now.turn_player == own_seat(app)) life_pass(context);
 }
+
+static void on_exact(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_EXACT); }
 
 static void on_step(lv_event_t *event)
 {
@@ -810,28 +851,75 @@ static void on_step(lv_event_t *event)
 
 static void add_step(ar_app_context_t *context, lv_obj_t *box, const char *text, int step)
 {
-    lv_obj_t *area = ar_ui_box(box, 64, 84);
+    lv_obj_t *area = ar_ui_box(box, 64, 90);
 
     lv_obj_set_clickable(area, true);
     lv_obj_set_user_data(area, (void *)(intptr_t)step);
     lv_obj_add_event_cb(area, on_step, LV_EVENT_ALL, context);
-    lv_obj_align(area, LV_ALIGN_CENTER, step * 138, -16);
-    lv_obj_center(ar_ui_label(area, text, &ar_font_32, AR_COLOR_TEXT));
+    lv_obj_align(area, LV_ALIGN_CENTER, step * 82, MINE_LIFE_Y);
+    lv_obj_t *circle = ar_ui_circle(area, 38, AR_COLOR_SURFACE);
+    lv_obj_center(circle);
+    lv_obj_center(ar_ui_label(circle, text, &ar_font_32, AR_COLOR_TEXT));
+}
+
+/* How much of the first life is left, in steps, and the edge in the colour of
+ * the player. The ring is open at the bottom, where the turn is written. */
+static void on_draw_mine(lv_event_t *event)
+{
+    const life_app_t *app = ar_app_data(lv_event_get_user_data(event));
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_draw_arc_dsc_t arc;
+    lv_area_t area;
+
+    lv_obj_get_coords(lv_event_get_current_target(event), &area);
+    lv_draw_arc_dsc_init(&arc);
+    arc.center = (lv_point_t){area.x1 + LIFE_DISPLAY_SIZE / 2, area.y1 + LIFE_DISPLAY_SIZE / 2};
+    arc.color = life_text_color(app, own_seat(app));
+    arc.radius = LIFE_DISPLAY_SIZE / 2;
+    arc.width = 5;
+    arc.start_angle = 0;
+    arc.end_angle = 360;
+    lv_draw_arc(layer, &arc);
+    arc.radius = RING_RADIUS;
+    arc.width = RING_WIDTH;
+    for (int i = 0; i < RING_STEPS; i++) {
+        int start = 135 + i * 270 / RING_STEPS;
+        if (i == app->room.ring_lit) arc.color = lv_color_hex(AR_COLOR_TRACK);
+        arc.start_angle = (start + 1) % 360;
+        arc.end_angle = (start + 270 / RING_STEPS - 1) % 360;
+        lv_draw_arc(layer, &arc);
+    }
+}
+
+void life_mine_refresh_clock(life_app_t *app)
+{
+    char clock[12];
+    char text[32];
+
+    life_clock_text(app->times.total, clock, sizeof(clock));
+    /* In a room each device counts from when it came. */
+    if (life_in_room(app)) lv_snprintf(text, sizeof(text), "Vez %d", app->game.now.turn);
+    else lv_snprintf(text, sizeof(text), "Vez %d • %s", app->game.now.turn, clock);
+    life_set_text(app->title, text);
 }
 
 void life_mine_refresh(life_app_t *app)
 {
     const life_state_t *now = &app->game.now;
     const life_room_t *room = &app->room;
-    int seat = room->seat;
-    int change = life_room_change(app, seat);
+    int seat = own_seat(app);
+    int change = life_move_change(app, seat);
     life_outcome_t outcome = life_outcome(now, seat);
     bool own_turn = now->turn_player == seat;
     char text[32];
 
     life_set_number(app->life, now->life[seat]);
     lv_obj_set_style_text_color(app->life, lv_color_hex(outcome == LIFE_ALIVE ? AR_COLOR_TEXT : AR_COLOR_DISABLED), 0);
-    lv_arc_set_value(app->arc, LV_CLAMP(0, now->life[seat], now->start));
+    int lit = LV_CLAMP(0, (now->life[seat] * RING_STEPS + now->start - 1) / now->start, RING_STEPS);
+    if (lit != app->room.ring_lit) {
+        app->room.ring_lit = lit;
+        lv_obj_invalidate(app->room.ring);
+    }
     lv_obj_set_style_text_color(app->note, lv_color_hex(change < 0 ? LIFE_LOSS : change > 0 ? LIFE_GAIN : AR_COLOR_TEXT), 0);
     if (room->role == LIFE_ROOM_GUEST && !room->was_joined) {
         life_show_words(app->note, "Reconectando...", &ar_font_16);
@@ -839,82 +927,104 @@ void life_mine_refresh(life_app_t *app)
         lv_snprintf(text, sizeof(text), "%+d", change);
         life_show_words(app->note, text, &ar_font_32);
     } else if (app->begins_left_ms > 0) {
-        if (now->first_player == seat) lv_snprintf(text, sizeof(text), "Você começa");
+        if (now->first_player == seat) lv_snprintf(text, sizeof(text), life_in_room(app) ? "Você começa" : "Começa");
         else lv_snprintf(text, sizeof(text), "%s começa", life_seat_long(app, now->first_player));
         life_show_words(app->note, text, &ar_font_16);
     } else if (outcome != LIFE_ALIVE) {
         life_show_words(app->note, "Derrotado", &ar_font_16);
+    } else if (life_winner(now) == seat) {
+        life_show_words(app->note, "Venceu", &ar_font_16);
     } else {
-        life_show_marks(app, app->note, seat, 3);
+        life_show_marks(app, app->note, seat, 2);
     }
     for (int i = 0; i < now->players; i++) {
         lv_obj_t *chip = room->chip[i];
         if (chip == NULL) continue;
-        int other = life_room_change(app, i);
+        int other = life_move_change(app, i);
         bool out = life_outcome(now, i) != LIFE_ALIVE;
-        lv_obj_t *life = lv_obj_get_child(chip, 0);
-        if (other != 0) lv_snprintf(text, sizeof(text), "%d %+d", now->life[i], other);
-        else lv_snprintf(text, sizeof(text), "%d", now->life[i]);
-        life_set_text(life, text);
-        lv_obj_set_style_text_font(life, other != 0 ? &ar_font_16 : &ar_font_22, 0);
+        lv_snprintf(text, sizeof(text), "%d", now->life[i]);
+        life_set_text(lv_obj_get_child(chip, 0), text);
+        /* A change takes the place of the name for a moment. */
+        if (other != 0) lv_snprintf(text, sizeof(text), "%+d", other);
+        else lv_snprintf(text, sizeof(text), "%.3s", life_seat_short(app, i));
+        life_set_text(lv_obj_get_child(chip, 1), text);
         lv_obj_set_style_bg_color(chip, out ? lv_color_hex(AR_COLOR_TRACK) : lv_color_mix(life_seat_color(app, i), lv_color_black(), LV_OPA_80), 0);
         lv_obj_set_style_border_width(chip, now->turn_player == i ? 3 : 0, 0);
-        lv_obj_set_style_opa(chip, is_there(app, i) ? LV_OPA_COVER : LV_OPA_50, 0);
+        lv_obj_set_style_opa(chip, !life_in_room(app) || is_there(app, i) ? LV_OPA_COVER : LV_OPA_50, 0);
     }
     lv_obj_set_style_bg_color(room->pass, lv_color_hex(own_turn ? LIFE_TURN : AR_COLOR_SURFACE), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(room->pass, 0), lv_color_hex(own_turn ? AR_COLOR_TEXT : AR_COLOR_DISABLED), 0);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_style_text_color(lv_obj_get_child(room->pass, i), lv_color_hex(own_turn ? AR_COLOR_TEXT : AR_COLOR_DISABLED), 0);
+    }
+    if (app->undo != NULL) lv_obj_set_style_text_color(app->undo, lv_color_hex(life_can_undo(&app->game) ? 0xFF9F40 : AR_COLOR_DISABLED), 0);
+    life_mine_refresh_clock(app);
 }
 
-static void add_other(ar_app_context_t *context, lv_obj_t *box, int player, int index, int count)
+static void add_other(ar_app_context_t *context, lv_obj_t *box, int player, int angle)
 {
     life_app_t *app = ar_app_data(context);
-    int width = count == 3 ? 72 : 82;
-    lv_obj_t *chip = ar_ui_box(box, width, 52);
-    /* Inside the arc of the edge. */
-    int x = (index * 2 - (count - 1)) * (width / 2 + 2);
-    int y = count == 3 && index != 1 ? -85 : count == 2 ? -106 : -126;
+    lv_obj_t *chip = ar_ui_circle(box, OTHER_SIZE, AR_COLOR_TRACK);
 
-    lv_obj_set_style_radius(chip, 16, 0);
-    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(chip, lv_color_white(), 0);
     lv_obj_set_clickable(chip, true);
     lv_obj_set_user_data(chip, (void *)(intptr_t)player);
     lv_obj_add_event_cb(chip, on_other, LV_EVENT_CLICKED, context);
-    lv_obj_align(chip, LV_ALIGN_CENTER, x, y);
-    lv_obj_align(ar_ui_label(chip, "", &ar_font_22, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, -9);
-    lv_obj_t *name = ar_ui_label(chip, life_seat_short(app, player), &ar_font_16, AR_COLOR_TEXT);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(name, width - 8, 20);
-    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(name, LV_ALIGN_CENTER, 0, 13);
+    put_around(chip, angle);
+    lv_obj_align(ar_ui_label(chip, "", &ar_font_22, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, -7);
+    lv_obj_align(ar_ui_label(chip, "", &ar_font_16, AR_COLOR_TEXT), LV_ALIGN_CENTER, 0, 12);
     app->room.chip[player] = chip;
+}
+
+static lv_obj_t *add_button(ar_app_context_t *context, lv_obj_t *box, const char *icon, uint32_t color, int angle, lv_event_cb_t on_clicked)
+{
+    lv_obj_t *button = ar_ui_icon_button(box, icon, on_clicked, context);
+    lv_obj_t *label = lv_obj_get_child(button, 0);
+
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    put_around(button, angle);
+    return label;
 }
 
 void life_mine_build(ar_app_context_t *context, lv_obj_t *box)
 {
     life_app_t *app = ar_app_data(context);
     life_room_t *room = &app->room;
-    const life_state_t *now = &app->game.now;
-    int index = 0;
+    int players = app->game.now.players;
+    int seat = own_seat(app);
 
-    app->arc = ar_ui_edge_arc(box, 0, now->start, 0);
-    lv_obj_set_style_arc_color(app->arc, life_text_color(app, room->seat), LV_PART_INDICATOR);
+    room->ring = ar_ui_box(box, LIFE_DISPLAY_SIZE, LIFE_DISPLAY_SIZE);
+    room->ring_lit = -1;
+    lv_obj_add_event_cb(room->ring, on_draw_mine, LV_EVENT_DRAW_MAIN, context);
     memset(room->chip, 0, sizeof(room->chip));
-    /* In the order they play after this one. */
-    for (int i = 1; i < now->players; i++) add_other(context, box, (room->seat + i) % now->players, index++, now->players - 1);
-    /* Three others leave less room for the own number. */
-    bool full = now->players == LIFE_PLAYERS_MAX;
-    app->life = ar_ui_label(box, "", full ? &ar_font_72 : &ar_font_112, AR_COLOR_TEXT);
-    lv_obj_align(app->life, LV_ALIGN_CENTER, 0, full ? -10 : -20);
+    /* In the order they play after this one, over the ring. */
+    for (int i = 1; i < players; i++) add_other(context, box, (seat + i) % players, 270 + (i * 2 - players) * 30);
+
+    lv_obj_t *name = ar_ui_label(box, life_seat_short(app, seat), &ar_font_22, AR_COLOR_TEXT);
+    lv_obj_set_style_text_color(name, life_text_color(app, seat), 0);
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, -58);
+    app->life = ar_ui_label(box, "", &ar_font_72, AR_COLOR_TEXT);
+    lv_obj_align(app->life, LV_ALIGN_CENTER, 0, MINE_LIFE_Y);
+    if (!life_in_room(app)) {
+        lv_obj_set_clickable(app->life, true);
+        lv_obj_add_event_cb(app->life, on_exact, LV_EVENT_CLICKED, context);
+    }
     add_step(context, box, "-", -1);
     add_step(context, box, "+", 1);
     app->note = ar_ui_label(box, "", &ar_font_16, AR_COLOR_TEXT);
-    lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 46);
+    lv_obj_align(app->note, LV_ALIGN_CENTER, 0, 50);
     lv_obj_set_clickable(app->note, true);
     lv_obj_add_event_cb(app->note, on_marks, LV_EVENT_CLICKED, context);
-    lv_obj_align(ar_ui_pill(box, 100, "Contad.", on_counters, context), LV_ALIGN_CENTER, -54, 87);
-    lv_obj_align(ar_ui_pill(box, 100, "Atacar", on_attack, context), LV_ALIGN_CENTER, 54, 87);
-    room->pass = ar_ui_pill(box, 88, "Passar", on_pass, context);
-    lv_obj_align(room->pass, LV_ALIGN_CENTER, -47, 136);
-    lv_obj_align(ar_ui_pill(box, 88, "Menu", on_menu, context), LV_ALIGN_CENTER, 47, 136);
+    app->title = ar_ui_label(box, "", &ar_font_16, AR_COLOR_MUTED);
+    lv_obj_align(app->title, LV_ALIGN_CENTER, 0, 88);
+
+    add_button(context, box, AR_ICON_SKULL, 0x3DDC84, 168, on_counters);
+    add_button(context, box, AR_ICON_LIST, AR_COLOR_TEXT, 130, on_menu);
+    if (life_alone(app)) add_button(context, box, AR_ICON_PEOPLE, 0x4FC3F7, 12, life_edit_seat);
+    else add_button(context, box, AR_ICON_TARGET, 0xFF6B6B, 12, on_attack);
+    /* Only who keeps the game can undo. */
+    app->undo = room->role == LIFE_ROOM_GUEST ? NULL : add_button(context, box, AR_ICON_UNDO, AR_COLOR_DISABLED, 50, life_undo_here);
+    room->pass = ar_ui_pill(box, 122, "Passar", on_pass, context);
+    lv_obj_align(room->pass, LV_ALIGN_CENTER, 0, 140);
+    lv_obj_align(lv_obj_get_child(room->pass, 0), LV_ALIGN_CENTER, -10, 0);
+    lv_obj_align(ar_ui_label(room->pass, AR_ICON_NEXT, &ar_icons_16, AR_COLOR_TEXT), LV_ALIGN_CENTER, 34, 0);
 }
