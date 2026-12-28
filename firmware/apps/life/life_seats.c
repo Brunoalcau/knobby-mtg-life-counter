@@ -45,12 +45,13 @@ static void deck_key(int deck, char key[8])
     lv_snprintf(key, 8, "deck%d", deck);
 }
 
-static void save_seats(ar_app_context_t *context)
+void life_seats_save(ar_app_context_t *context)
 {
     const life_app_t *app = ar_app_data(context);
 
     ar_app_save_data(context, KEY_SEATS, &app->seats, sizeof(app->seats));
     ar_app_save_data(context, KEY_SEAT_DECKS, app->seat_deck, sizeof(app->seat_deck));
+    life_seat_people_save(context);
 }
 
 static void save_deck(ar_app_context_t *context, int deck)
@@ -85,11 +86,12 @@ void life_seats_load(ar_app_context_t *context)
         int deck = app->seat_deck[i];
         if (deck > LIFE_DECKS_MAX || (deck > 0 && app->decks[deck - 1].version == 0)) app->seat_deck[i] = 0;
     }
+    life_people_load(context);
 }
 
 /* ---------- decks ---------- */
 
-static const char *deck_title(const life_deck_t *deck)
+const char *life_deck_title(const life_deck_t *deck)
 {
     if (deck->name[0] != '\0') return deck->name;
     return deck->commander[0] != '\0' ? deck->commander : "Sem nome";
@@ -98,7 +100,7 @@ static const char *deck_title(const life_deck_t *deck)
 const char *life_deck_of(const life_app_t *app, int player)
 {
     int deck = app->seat_deck[player];
-    return deck > 0 ? deck_title(&app->decks[deck - 1]) : NULL;
+    return deck > 0 ? life_deck_title(&app->decks[deck - 1]) : NULL;
 }
 
 const char *life_commander_of(const life_app_t *app, int player)
@@ -125,7 +127,8 @@ static void erase_deck(ar_app_context_t *context, int deck)
         if (app->seat_deck[i] == deck + 1) app->seat_deck[i] = 0;
     }
     save_deck(context, deck);
-    save_seats(context);
+    life_seats_save(context);
+    life_people_forget_deck(context, deck);
 }
 
 /* A deck left with nothing written is not kept. */
@@ -145,7 +148,8 @@ static void on_choose_deck(lv_event_t *event)
     life_app_t *app = ar_app_data(context);
 
     app->seat_deck[app->player] = (uint8_t)life_index_of(event);
-    save_seats(context);
+    life_seats_save(context);
+    life_person_keep(context, app->player);
     life_open_page(context, PAGE_SEAT);
 }
 
@@ -173,7 +177,7 @@ static void on_erase_deck(lv_event_t *event)
     life_open_page(context, PAGE_DECKS);
 }
 
-static lv_obj_t *add_deck_row(ar_app_context_t *context, const char *text, int value, bool chosen, lv_event_cb_t on_clicked)
+lv_obj_t *life_add_choice_row(ar_app_context_t *context, const char *text, int value, bool chosen, lv_event_cb_t on_clicked)
 {
     life_app_t *app = ar_app_data(context);
     lv_obj_t *row = ar_ui_list_row(app->list, on_clicked, context);
@@ -196,24 +200,24 @@ void life_decks_build(ar_app_context_t *context, lv_obj_t *box)
 
     life_start_list(app, box, "Deck");
     lv_obj_set_style_text_color(app->title, life_text_color(app, app->player), 0);
-    add_deck_row(context, "Nenhum", 0, chosen == 0, on_choose_deck);
+    life_add_choice_row(context, "Nenhum", 0, chosen == 0, on_choose_deck);
     for (int i = 0; i < LIFE_DECKS_MAX; i++) {
         if (app->decks[i].version == 0) {
             if (free_deck == LIFE_NOBODY) free_deck = i;
             continue;
         }
-        lv_obj_t *row = add_deck_row(context, deck_title(&app->decks[i]), i + 1, chosen == i + 1, on_choose_deck);
+        lv_obj_t *row = life_add_choice_row(context, life_deck_title(&app->decks[i]), i + 1, chosen == i + 1, on_choose_deck);
         lv_obj_t *edit = ar_ui_icon_button(row, AR_ICON_SETTINGS, on_edit_deck, context);
         lv_obj_set_user_data(edit, (void *)(intptr_t)i);
         lv_obj_align(edit, LV_ALIGN_RIGHT_MID, -2, 0);
     }
-    if (free_deck != LIFE_NOBODY) add_deck_row(context, "Novo deck", free_deck, false, on_edit_deck);
+    if (free_deck != LIFE_NOBODY) life_add_choice_row(context, "Novo deck", free_deck, false, on_edit_deck);
     life_add_done(context, box, "Pronto", on_seat);
 }
 
 /* ---------- typing ---------- */
 
-static void open_text(ar_app_context_t *context, char *text, int most, const char *hint)
+void life_open_text(ar_app_context_t *context, char *text, int most, const char *hint)
 {
     life_app_t *app = ar_app_data(context);
 
@@ -224,12 +228,7 @@ static void open_text(ar_app_context_t *context, char *text, int most, const cha
     life_open_page(context, PAGE_TEXT);
 }
 
-static void on_name(lv_event_t *event)
-{
-    ar_app_context_t *context = lv_event_get_user_data(event);
-    life_app_t *app = ar_app_data(context);
-    open_text(context, app->seats.name[app->player], LIFE_NAME_MAX, "Nome");
-}
+static void on_people(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_PEOPLE); }
 
 static void on_deck_field(lv_event_t *event)
 {
@@ -238,9 +237,9 @@ static void on_deck_field(lv_event_t *event)
     life_deck_t *deck = &app->decks[app->deck];
 
     switch (life_index_of(event)) {
-    case 0: open_text(context, deck->name, LIFE_DECK_NAME_MAX, "Nome do deck"); break;
-    case 1: open_text(context, deck->commander, LIFE_COMMANDER_NAME_MAX, "Comandante"); break;
-    default: open_text(context, deck->partner, LIFE_COMMANDER_NAME_MAX, "Parceiro"); break;
+    case 0: life_open_text(context, deck->name, LIFE_DECK_NAME_MAX, "Nome do deck"); break;
+    case 1: life_open_text(context, deck->commander, LIFE_COMMANDER_NAME_MAX, "Comandante"); break;
+    default: life_open_text(context, deck->partner, LIFE_COMMANDER_NAME_MAX, "Parceiro"); break;
     }
 }
 
@@ -290,12 +289,16 @@ static void on_letter(lv_event_t *event)
     }
     if (app->text_back == PAGE_DECK) {
         life_deck_t *deck = &app->decks[app->deck];
+        bool is_new = deck->version == 0;
         /* Whoever writes a new deck is going to use it. */
-        if (deck->version == 0) app->seat_deck[app->player] = (uint8_t)(app->deck + 1);
+        if (is_new) app->seat_deck[app->player] = (uint8_t)(app->deck + 1);
         deck->version = LIFE_DECK_VERSION;
         save_deck(context, app->deck);
+        life_seats_save(context);
+        if (is_new) life_person_keep(context, app->player);
+    } else {
+        life_person_typed(context);
     }
-    save_seats(context);
     life_text_refresh(app);
 }
 
@@ -303,7 +306,13 @@ static void on_text_done(lv_event_t *event)
 {
     ar_app_context_t *context = lv_event_get_user_data(event);
     const life_app_t *app = ar_app_data(context);
-    life_open_page(context, app->text_back);
+    life_open_page(context, app->text_back == PAGE_DECK ? PAGE_DECK : life_person_named(context));
+}
+
+/* A person may be edited without sitting at the table. */
+static lv_color_t text_color(const life_app_t *app)
+{
+    return app->text_back == PAGE_PERSON ? life_color_on_black(app->people.one[app->person].color) : life_text_color(app, app->player);
 }
 
 void life_text_refresh(life_app_t *app)
@@ -312,7 +321,7 @@ void life_text_refresh(life_app_t *app)
 
     life_set_text(app->title, written ? app->text : app->text_hint);
     lv_obj_set_style_text_font(app->title, strlen(app->text) > 10 ? &ar_font_16 : &ar_font_22, 0);
-    lv_obj_set_style_text_color(app->title, written ? life_text_color(app, app->player) : lv_color_hex(AR_COLOR_DISABLED), 0);
+    lv_obj_set_style_text_color(app->title, written ? text_color(app) : lv_color_hex(AR_COLOR_DISABLED), 0);
 }
 
 void life_text_build(ar_app_context_t *context, lv_obj_t *box)
@@ -337,17 +346,24 @@ void life_text_build(ar_app_context_t *context, lv_obj_t *box)
 
 /* ---------- colour ---------- */
 
-void life_set_color(ar_app_context_t *context, int color)
+void life_take_color(life_app_t *app, int player, int color)
 {
-    life_app_t *app = ar_app_data(context);
     uint8_t *colors = app->seats.color;
 
     /* Whoever had it gets the old one, so that two players never look the same. */
     for (int i = 0; i < LIFE_PLAYERS_MAX; i++) {
-        if (colors[i] == color) colors[i] = colors[app->player];
+        if (colors[i] == color) colors[i] = colors[player];
     }
-    colors[app->player] = (uint8_t)color;
-    save_seats(context);
+    colors[player] = (uint8_t)color;
+}
+
+void life_set_color(ar_app_context_t *context, int color)
+{
+    life_app_t *app = ar_app_data(context);
+
+    life_take_color(app, app->player, color);
+    life_seats_save(context);
+    life_person_keep(context, app->player);
     life_seat_refresh(app);
 }
 
@@ -371,7 +387,7 @@ void life_seat_build(ar_app_context_t *context, lv_obj_t *box)
 
     app->title = ar_ui_title(box, life_seat_long(app, app->player));
     lv_obj_align(app->title, LV_ALIGN_TOP_MID, 0, 32);
-    lv_obj_align(ar_ui_pill(box, 112, "Nome", on_name, context), LV_ALIGN_TOP_MID, -60, 72);
+    lv_obj_align(ar_ui_pill(box, 112, "Jogador", on_people, context), LV_ALIGN_TOP_MID, -60, 72);
     lv_obj_align(ar_ui_pill(box, 112, "Deck", on_decks, context), LV_ALIGN_TOP_MID, 60, 72);
     lv_obj_align(colors, LV_ALIGN_TOP_MID, 0, 128);
     lv_obj_set_flex_flow(colors, LV_FLEX_FLOW_ROW_WRAP);

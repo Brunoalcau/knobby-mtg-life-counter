@@ -47,8 +47,8 @@ static bool load_record(ar_app_context_t *context, int place, record_t *record)
 
 void life_record(ar_app_context_t *context, int winner)
 {
-    const life_app_t *app = ar_app_data(context);
-    const life_state_t *now = &app->game.now;
+    life_app_t *app = ar_app_data(context);
+    life_state_t *now = &app->game.now;
     record_t record = {
         .number = 1, .seconds = app->times.total, .turn = now->turn, .version = RECORD_VERSION,
         .players = now->players, .winner = (uint8_t)winner,
@@ -59,18 +59,51 @@ void life_record(ar_app_context_t *context, int winner)
     char key[8];
 
     if (now->players < 2 || life_in_room(app)) return;
-    for (int i = 0; i < RECORDS_MAX; i++) {
-        uint32_t number = load_record(context, i, &old) ? old.number : 0;
-        if (number >= record.number) record.number = number + 1;
-        if (number < oldest) {
-            oldest = number;
-            place = i;
+    if (now->recorded != 0) {
+        /* The game after this one was undone: only who won may have changed. */
+        if (now->recorded != app->counted.id) return;
+        place = app->counted.place;
+        record.number = app->counted.number;
+        app->people = app->counted.people;
+        memcpy(app->deck_tally, app->counted.deck_tally, sizeof(app->deck_tally));
+    } else {
+        for (int i = 0; i < RECORDS_MAX; i++) {
+            uint32_t number = load_record(context, i, &old) ? old.number : 0;
+            if (number >= record.number) record.number = number + 1;
+            if (number < oldest) {
+                oldest = number;
+                place = i;
+            }
         }
+        app->counted.place = place;
+        app->counted.number = record.number;
+        app->counted.people = app->people;
+        memcpy(app->counted.deck_tally, app->deck_tally, sizeof(app->deck_tally));
     }
+    life_people_count(context, winner);
+    now->recorded = app->counted.id = (uint8_t)(record.number % UINT8_MAX + 1);
     memcpy(record.color, app->seats.color, sizeof(record.color));
     for (int i = 0; i < now->players; i++) memcpy(record.name[i], app->seats.name[i], sizeof(record.name[i]));
     record_key(place, key);
     ar_app_save_data(context, key, &record, sizeof(record));
+}
+
+void life_records_forget(ar_app_context_t *context, const char *name)
+{
+    record_t record;
+    char key[8];
+
+    for (int i = 0; i < RECORDS_MAX; i++) {
+        bool found = false;
+        if (!load_record(context, i, &record)) continue;
+        for (int player = 0; player < LIFE_PLAYERS_MAX; player++) {
+            if (strcmp(record.name[player], name) != 0) continue;
+            memset(record.name[player], 0, sizeof(record.name[player]));
+            found = true;
+        }
+        record_key(i, key);
+        if (found) ar_app_save_data(context, key, &record, sizeof(record));
+    }
 }
 
 /* ---------- who won ---------- */
@@ -177,7 +210,14 @@ void life_over_build(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_
     lv_obj_align(ar_ui_label(box, "Gire para mudar o vencedor", &ar_font_16, AR_COLOR_MUTED), LV_ALIGN_CENTER, 0, 58);
     if (app->game.now.rules.best_of > 1) add_dots(app, box);
     life_add_bottom(context, box, "Voltar", on_back, "De novo", on_again);
-    app->row_value[0] = lv_obj_get_child(lv_obj_get_child(box, -1), 0);
+    lv_obj_t *again = lv_obj_get_child(box, -1), *back = lv_obj_get_child(box, -2);
+    app->row_value[0] = lv_obj_get_child(again, 0);
+    /* The graph goes between them. */
+    lv_obj_set_width(back, 88);
+    lv_obj_set_width(again, 88);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, -72, -34);
+    lv_obj_align(again, LV_ALIGN_BOTTOM_MID, 72, -34);
+    lv_obj_align(ar_ui_icon_button(box, AR_ICON_CHART, life_open_graph, context), LV_ALIGN_BOTTOM_MID, 0, -34);
 }
 
 /* ---------- the last games ---------- */
@@ -202,6 +242,7 @@ static void on_erase(lv_event_t *event)
         record_key(i, key);
         ar_app_save_data(context, key, &nothing, sizeof(nothing));
     }
+    app->counted.id = 0;
     life_open_page(context, PAGE_PAST);
 }
 

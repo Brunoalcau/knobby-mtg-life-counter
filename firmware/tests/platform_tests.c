@@ -1391,7 +1391,8 @@ static void test_life_app(void)
     /* Name and colour. A colour in use is swapped, never shared. */
     tap_text("Editar");
     turn(1);
-    tap_text("Nome");
+    tap_text("Jogador");
+    tap_text("Novo jogador");
     CHECK(sees("Nome"));
     tap_text("esp");  /* not at the beginning */
     tap_text("A");
@@ -1404,7 +1405,7 @@ static void test_life_app(void)
     CHECK(sees("ANABBBBB"));
     for (int i = 0; i < 5; i++) tap_text(AR_ICON_BACKSPACE);
     tap_text("Pronto");
-    CHECK(sees("ANA") && sees("Nome"));
+    CHECK(sees("ANA") && sees("Jogador"));
     tap_text("Pronto");
     CHECK(sees("ANA") && !sees("Jogador 1"));
     tap_text("Mesa");
@@ -1418,8 +1419,13 @@ static void test_life_app(void)
     press_long(93, 242);
     tap_text("Editar");
     turn(-1);
+    tap_text("Jogador");
+    tap_text(AR_ICON_SETTINGS);
+    CHECK(sees("ANA") && sees("Nenhuma partida ainda"));
     tap_text("Nome");
     for (int i = 0; i < 3; i++) tap_text(AR_ICON_BACKSPACE);
+    tap_text("Pronto");
+    CHECK(!sees("ANA") && sees("Novo jogador"));
     tap_text("Pronto");
     CHECK(sees("Jogador 1"));
     tap_text("Pronto");
@@ -1448,7 +1454,7 @@ static void test_life_app(void)
     tap_text(AR_ICON_UNDO);
     CHECK(turn_of_page() == 1);
     tap_text(AR_ICON_PEOPLE);
-    CHECK(sees("Nome"));
+    CHECK(sees("Jogador"));
     tap_text("Pronto");
     tap_text(AR_ICON_SKULL);
     CHECK(sees("Cmd J2") && sees("Cmd J4"));
@@ -1586,6 +1592,202 @@ static void type(const char *text)
         char letter[2] = {*text, '\0'};
         tap_text(*text == ' ' ? "esp" : letter);
     }
+}
+
+static void write_person(int x, int y, const char *name)
+{
+    press_long(x, y);
+    tap_text("Editar");
+    tap_text("Jogador");
+    find_and_tap("Novo jogador");
+    type(name);
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+}
+
+static void end_game_for(const char *winner)
+{
+    open_menu();
+    find_and_tap("Fim");
+    for (int i = 0; i < 4 && !sees(winner); i++) turn(1);
+    CHECK(sees(winner) && sees("venceu a partida"));
+    sim_random = first_player;  /* the menu is turned to whose turn it is */
+    tap_text("De novo");
+    run_for(9000);
+    sim_random = NULL;
+}
+
+static void open_scores(void)
+{
+    open_menu();
+    find_and_tap("Placar");
+    CHECK(sees("Placar"));
+}
+
+typedef __typeof__(sim_store->records[0]) sim_record_t;
+
+static sim_record_t *saved_record(const char *key)
+{
+    for (int i = 0; i < sim_store->count; i++) {
+        if (strcmp(sim_store->records[i].key, key) == 0) return &sim_store->records[i];
+    }
+    return NULL;
+}
+
+/* People are kept with their results, and leave no trace when erased. */
+static void test_life_people(void)
+{
+    new_table("2");
+    run_for(5000);
+    open_scores();
+    CHECK(sees("Nenhum jogador salvo.\nSegure um jogador na mesa\ne toque em Editar.") && !sees("Zerar"));
+    tap_text("Pronto");
+    tap_text("Mesa");
+    write_person(180, 286, "ANA");
+    write_person(180, 74, "BIA");
+    CHECK(place_of("ANA").y > 180 && place_of("BIA").y < 180);
+    end_game_for("ANA");
+    open_scores();
+    CHECK(sees("1 de 1") && sees("0 de 1") && place_of("ANA").y < place_of("BIA").y);
+    tap_text("ANA");
+    CHECK(sees("vitória em 1 partida") && sees("100% • seguidas: 1 • recorde: 1"));
+    tap_text("Pronto");
+    tap_text("Pronto");
+
+    /* The new game undone, and another winner: it is still one game. */
+    find_and_tap("Desfazer");
+    end_game_for("BIA");
+    open_scores();
+    CHECK(sees("1 de 1") && sees("0 de 1") && place_of("BIA").y < place_of("ANA").y);
+    tap_text("Pronto");
+    tap_text("Resumo");
+    tap_text("Partidas");
+    CHECK(sees("BIA venceu") && !sees("ANA venceu"));
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    end_game_for("BIA");
+    open_scores();
+    tap_text("BIA");
+    CHECK(sees("vitórias em 2 partidas") && sees("100% • seguidas: 2 • recorde: 2"));
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+
+    /* Whoever is already at the table changes places. */
+    press_long(180, 286);
+    tap_text("Editar");
+    tap_text("Jogador");
+    CHECK(sees("Nenhum") && sees("Ficam só neste aparelho") && sees(AR_ICON_CHECK));
+    tap_text("BIA");
+    CHECK(sees("BIA"));
+    tap_text("Pronto");
+    tap_text("Mesa");
+    CHECK(place_of("BIA").y > 180 && place_of("ANA").y < 180);
+    /* The same name again is the same person. */
+    write_person(180, 286, "ANA");
+    CHECK(place_of("ANA").y > 180 && !sees("BIA") && sees("J2"));
+
+    /* It is there after the app closes, and even as 0.11 left it. */
+    CHECK(ar_nav_pop());
+    run_for(3000);
+    saved_record("people")->key[0] = 'x';
+    saved_record("seatpeople")->key[0] = 'x';
+    open_life();
+    run_for(3000);
+    CHECK(sees("ANA"));
+    CHECK(ar_nav_pop());
+    run_for(3000);
+    open_life();
+    open_scores();
+    CHECK(sees("ANA") && sees("0 de 0") && !sees("BIA"));
+    CHECK(ar_nav_pop());
+    run_for(3000);
+    strcpy(saved_record("people")->key, "old1");
+    strcpy(saved_record("seatpeople")->key, "old2");
+    saved_record("xeople")->key[0] = 'p';
+    saved_record("xeatpeople")->key[0] = 's';
+    open_life();
+
+    /* Erasing takes the name out of the last games too. */
+    open_scores();
+    CHECK(sees("BIA") && sees("2 de 2"));
+    tap_text("BIA");
+    tap_text("Apagar");
+    CHECK(sees("BIA"));
+    tap_text("Apagar?");
+    CHECK(!sees("BIA") && sees("ANA") && sees("0 de 2"));
+    tap_text("Zerar");
+    CHECK(sees("0 de 2"));
+    tap_text("Zerar?");
+    CHECK(sees("0 de 0") && sees("ANA"));
+    tap_text("Pronto");
+    tap_text("Resumo");
+    tap_text("Partidas");
+    CHECK(!sees("BIA venceu") && sees("Jogador 2 venceu"));
+    tap_text("Apagar");
+    tap_text("Apagar?");
+    tap_text("Pronto");
+    tap_text("Pronto");
+    find_and_tap("Placar");
+    tap_text("ANA");
+    tap_text("Apagar");
+    tap_text("Apagar?");
+    CHECK(!sees("ANA"));
+    tap_text("Pronto");
+    tap_text("Mesa");
+    CHECK(sees("J1") && sees("J2") && !sees("ANA"));
+    run_for(AR_STORAGE_DELAY_MS + 1000);
+    for (int i = 0; i < sim_store->count; i++) {
+        const sim_record_t *record = &sim_store->records[i];
+        if (strncmp(record->key, "old", 3) == 0) continue;
+        for (size_t at = 0; at + 3 <= record->size; at++) CHECK(memcmp(&record->data[at], "BIA", 3) != 0);
+    }
+    CHECK(ar_nav_pop());
+    run_for(100);
+}
+
+/* The life of the whole game, in one key however long it is. */
+static void test_life_graph(void)
+{
+    new_table("2");
+    run_for(5000);
+    tap(180, 74);
+    turn(-12);
+    run_for(20000);
+    open_menu();
+    find_and_tap("Gráfico");
+    CHECK(sees("0") && sees("20") && sees("40") && sees("28") && sees("J1") && sees("J2"));
+    tap_text("Pronto");
+    CHECK(sees("Passar"));
+    tap_text("Mesa");
+    for (int i = 0; i < 22; i++) {
+        run_for(45000);
+        tap(180, 74);
+    }
+    run_for(3000);
+    const sim_record_t *graph = saved_record("graph");
+    CHECK(graph != NULL && graph->size == 248 && graph->data[1] >= 30 && graph->data[1] <= 60 && graph->data[2] == 30);
+    CHECK(graph->data[8] == 40 && graph->data[8 + 4 * 29 + 1] == 28);
+    /* It goes on after the app closes, and begins again with the game. */
+    int count = graph->data[1];
+    CHECK(ar_nav_pop());
+    run_for(3000);
+    open_life();
+    run_for(40000);
+    CHECK(saved_record("graph")->data[1] > count);
+    open_menu();
+    find_and_tap("Fim");
+    tap_text(AR_ICON_CHART);
+    CHECK(sees("28") && !sees("venceu a partida"));
+    tap_text("Pronto");
+    CHECK(sees("venceu a partida"));
+    tap_text("De novo");
+    run_for(9000);
+    CHECK(saved_record("graph")->data[1] == 1);
+    CHECK(ar_nav_pop());
+    run_for(100);
 }
 
 static void test_life_decks(void)
@@ -2433,6 +2635,35 @@ static void test_life_arrows(void)
         tap_text("Mesa");
     }
     CHECK(sees("40") && !sees("41") && !sees("39"));
+
+    /* With the change or the marks in its place, it waits in the corner. */
+    static const lv_point_t corners[] = {{80, 313}, {47, 80}, {280, 47}, {313, 280}};
+    for (int i = 0; i < 4; i++) {
+        tap(corners[i].x, corners[i].y);
+        CHECK(!sees("Passar"));
+        run_for(200);
+        tap(corners[i].x, corners[i].y);
+        CHECK(sees("Passar"));
+        CHECK(LV_ABS(place_of("Mesa").x - edges[i].x) < 60 && LV_ABS(place_of("Mesa").y - edges[i].y) < 60);
+        find_and_tap("Desfazer");
+        run_for(3000);
+    }
+    CHECK(sees("40") && !sees("41") && !sees("39"));
+    /* Many quick taps on "-", each a little further out, never open it. */
+    for (int i = 0; i < 12; i++) tap(122 - i, 290 + i);
+    CHECK(at("app") && !sees("Passar") && sees("28"));
+    run_for(3000);
+    slide(80, 180, 180, 290);
+    tap_text("Aplicar");
+    run_for(3000);
+    CHECK(sees("27"));
+    tap(180, 344);
+    CHECK(!sees("Passar") && sees("Todos"));  /* the marks have the whole edge */
+    tap_text("Mesa");
+    tap(80, 313);
+    CHECK(sees("Passar") && place_of("Mesa").y > 280);
+    tap_text("Mesa");
+    CHECK(sees("27") && !sees("26"));
     open_menu();
     find_and_tap("Lugares");
     tap_text("Um por lado");
@@ -3556,7 +3787,8 @@ static void do_play_at_table(void)
 static void do_name(void)
 {
     tap_text("Meu nome");
-    tap_text("Nome");
+    tap_text("Jogador");
+    find_and_tap("Novo jogador");
     for (const char *letter = room->text; *letter != '\0'; letter++) tap_text((char[2]){*letter, '\0'});
     tap_text("Pronto");
     tap_text("Pronto");
@@ -3781,6 +4013,8 @@ int main(void)
     test_life_rules();
     test_life_app();
     test_life_turned_pages();
+    test_life_people();
+    test_life_graph();
     test_life_decks();
     test_life_hold_for_ten();
     test_life_menu_turns();

@@ -62,3 +62,4 @@
 #define AR_ICON_CYCLE      "\uF021"
 #define AR_ICON_EXIT       "\uF2F5"
 #define AR_ICON_TARGET     "\uF05B"
+#define AR_ICON_CHART      "\uF201"

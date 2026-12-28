@@ -330,7 +330,8 @@ static bool save_life_shots(const char *folder)
     tap_text("Editar");
     turn(5);
     ok &= save(folder, "5-vida-16-cor");
-    tap_text("Nome");
+    tap_text("Jogador");
+    tap_text("Novo jogador");
     tap_text("B");
     tap_text("R");
     tap_text("U");
@@ -478,7 +479,61 @@ static bool save_life_shots(const char *folder)
     run_for(4000);
     ok &= save(folder, "5-vida-47-fim");
     tap_text("De novo");
-    run_for(5000);
+    run_for(9000);
+    static const struct { const char *name; int x, y; } others[] = {{"ANA", 80, 180}, {"LEO", 180, 74}, {"DUDA", 280, 180}};
+    for (int i = 0; i < 3; i++) {
+        hold_at(others[i].x, others[i].y);
+        tap_text("Editar");
+        tap_text("Jogador");
+        find_and_tap("Novo jogador");
+        for (const char *letter = others[i].name; *letter != '\0'; letter++) tap_text((char[2]){*letter, '\0'});
+        tap_text("Pronto");
+        tap_text("Pronto");
+        tap_text("Mesa");
+    }
+    /* Some games, so that there is something to show. */
+    static const int winners[] = {1, 2, 1, 4, 1, 2, 3, 1};
+    for (int game = 0; game < 8; game++) {
+        if (game == 7) {
+            static const int changes[][3] = {{80, 180, -6}, {180, 74, -3}, {280, 180, -9}, {180, 286, 4}, {80, 180, -8}, {180, 74, -12}, {280, 180, 5},
+                                             {180, 286, -11}, {80, 180, -14}, {180, 74, -7}, {280, 180, -20}, {180, 286, -5}, {80, 180, -12}, {180, 74, -9}};
+            for (int i = 0; i < 14; i++) {
+                run_for(41000);
+                tap(changes[i][0], changes[i][1]);
+                turn(changes[i][2]);
+            }
+            run_for(3000);
+            hold_at(180, 180);
+            ok &= save(folder, "5-vida-70-menu");
+            find_and_tap("Gráfico");
+            ok &= save(folder, "5-vida-71-grafico");
+            tap_text("Pronto");
+            tap_text("Mesa");
+        }
+        hold_at(180, 180);
+        find_and_tap("Fim");
+        const char *name = winners[game] == 1 ? "BRUNO" : others[winners[game] - 2].name;
+        for (int i = 0; i < 4 && find_label(lv_screen_active(), name) == NULL; i++) turn(1);
+        if (game == 7) ok &= save(folder, "5-vida-72-fim");
+        tap_text("De novo");
+        run_for(9000);
+    }
+    hold_at(180, 180);
+    find_and_tap("Placar");
+    ok &= save(folder, "5-vida-73-placar");
+    tap_text("BRUNO");
+    ok &= save(folder, "5-vida-74-jogador");
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
+    hold_at(180, 286);
+    tap_text("Editar");
+    ok &= save(folder, "5-vida-75-editar");
+    tap_text("Jogador");
+    ok &= save(folder, "5-vida-76-escolher-jogador");
+    tap_text("Pronto");
+    tap_text("Pronto");
+    tap_text("Mesa");
     hold_at(180, 180);
     tap_text("Resumo");
     ok &= save(folder, "5-vida-48-resumo");

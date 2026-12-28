@@ -79,7 +79,7 @@ typedef struct {
     life_rules_t rules;
     uint8_t wins[LIFE_PLAYERS_MAX];  /* games of this match, before this one */
     uint8_t games;       /* played before this one, with the draws */
-    uint8_t unused;
+    uint8_t recorded;  /* this game was already counted: which one, or 0 */
 } life_state_t;
 #define LIFE_SIZE_V2 80  /* the same without what came later */
 static_assert(sizeof(life_state_t) == 90, "no padding: states are compared byte by byte");

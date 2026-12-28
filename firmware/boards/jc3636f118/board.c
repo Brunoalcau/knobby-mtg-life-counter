@@ -178,6 +178,10 @@ void store_start(void)
     store_ready = err == ESP_OK;
     /* Do not erase here: the partition may hold data worth recovering. */
     if (!store_ready) ESP_LOGE(TAG, "settings will not be saved: %s", esp_err_to_name(err));
+    nvs_stats_t stats;
+    if (store_ready && nvs_get_stats(NULL, &stats) == ESP_OK) {
+        ESP_LOGI(TAG, "settings: %u of %u entries in use", (unsigned)stats.used_entries, (unsigned)stats.total_entries);
+    }
 }
 
 bool ar_hal_store_read(const char *space, const char *key, int32_t *value)

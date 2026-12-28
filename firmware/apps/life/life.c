@@ -79,7 +79,12 @@ lv_color_t life_seat_color(const life_app_t *app, int player)
 
 lv_color_t life_text_color(const life_app_t *app, int player)
 {
-    return lv_color_mix(life_seat_color(app, player), lv_color_white(), LV_OPA_60);
+    return life_color_on_black(app->seats.color[player]);
+}
+
+lv_color_t life_color_on_black(int color)
+{
+    return lv_color_mix(lv_color_hex(life_palette[color]), lv_color_white(), LV_OPA_60);
 }
 
 const char *life_seat_short(const life_app_t *app, int player)
@@ -364,6 +369,10 @@ void life_refresh(life_app_t *app)
     case PAGE_EXACT: life_exact_refresh(app); break;
     case PAGE_RULES: life_rules_refresh(app); break;
     case PAGE_ADJUST: refresh_adjust(app); break;
+    case PAGE_PEOPLE:
+    case PAGE_PERSON:
+    case PAGE_SCORES:
+    case PAGE_GRAPH:
     case PAGE_PAST:
     case PAGE_ROOM:
     case PAGE_DECKS:
@@ -434,6 +443,7 @@ static void on_tick(ar_app_context_t *context)
     if (app->game.now.players > 0 && (app->second_ms += TICK_MS) >= 1000) {
         app->second_ms -= 1000;
         life_clock_second(app);
+        life_graph_second(context);
         if (app->page == PAGE_STATS) refresh_stats(app);
         if (app->page == PAGE_TABLE) life_table_refresh_clock(app);
         if (app->page == PAGE_MINE) life_mine_refresh_clock(app);
@@ -748,6 +758,7 @@ static void game_begins(life_app_t *app)
     app->move_left_ms = 0;
     app->player = LIFE_NOBODY;
     memset(&app->times, 0, sizeof(app->times));
+    life_graph_restart(app);
     app->second_ms = 0;
     /* There are cards to shuffle first: a limit waits for a tap on the centre. */
     app->paused = life_clock_limited(app);
@@ -941,6 +952,7 @@ void life_set_exact(ar_app_context_t *context, int player, int life)
 }
 
 static void on_exact(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_EXACT); }
+static void on_scores(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_SCORES); }
 static void on_past(lv_event_t *event) { life_open_page(lv_event_get_user_data(event), PAGE_PAST); }
 
 static void on_apply(lv_event_t *event)
@@ -975,7 +987,11 @@ static int page_facing(const life_app_t *app)
     case PAGE_OVER:
     case PAGE_PAST:
     case PAGE_RULES:
+    case PAGE_SCORES:
+    case PAGE_GRAPH:
     case PAGE_SEATING: reader = app->menu_player; break;
+    case PAGE_TEXT: reader = app->text_back == PAGE_PERSON && app->person_back == PAGE_SCORES ? app->menu_player : app->player; break;
+    case PAGE_PERSON: reader = app->person_back == PAGE_SCORES ? app->menu_player : app->player; break;
     default: reader = app->player; break;
     }
     if (!app->face_players || app->game.now.players < 2 || reader < 0 || reader >= app->game.now.players) return 0;
@@ -1295,6 +1311,7 @@ static void build_menu(ar_app_context_t *context, lv_obj_t *box)
     add_tile(app->list, AR_ICON_DICE, 0x38D0F6, "Dados", on_dice, context);
     if (!is_guest(app)) add_tile(app->list, AR_ICON_HISTORY, 0x4FC3F7, "Histórico", on_history, context);
     add_tile(app->list, AR_ICON_TROPHY, AR_COLOR_YELLOW, "Resumo", on_stats, context);
+    if (!in_room) add_tile(app->list, AR_ICON_CHART, AR_COLOR_GREEN, "Gráfico", life_open_graph, context);
     if (!in_room) add_tile(app->list, AR_ICON_DROP, 0x4FC3F7, "Mana", on_mana, context);
     add_tile(app->list, days[now->day].icon, days[now->day].color, days[now->day].name, on_day, context);
     if (in_room) {
@@ -1303,6 +1320,7 @@ static void build_menu(ar_app_context_t *context, lv_obj_t *box)
         life_add_done(context, box, "Pronto", on_table);
         return;
     }
+    if (!life_alone(app)) add_tile(app->list, AR_ICON_STAR, AR_COLOR_YELLOW, "Placar", on_scores, context);
     add_tile(app->list, app->paused ? AR_ICON_PLAY : AR_ICON_PAUSE, AR_COLOR_YELLOW, app->paused ? "Seguir" : "Pausar", on_pause, context);
     add_tile(app->list, AR_ICON_STOPWATCH, 0x38D0F6, "Regras", on_rules, context);
     if (!life_alone(app)) add_tile(app->list, AR_ICON_GRID, 0xE0C3FF, "Lugares", on_seats, context);
@@ -1536,6 +1554,10 @@ void life_open_page(ar_app_context_t *context, life_page_t page)
     case PAGE_EXACT: life_exact_build(context, app->page_box); break;
     case PAGE_RULES: life_rules_build(context, app->page_box); break;
     case PAGE_ADJUST: build_adjust(context, app->page_box); break;
+    case PAGE_PEOPLE: life_people_build(context, app->page_box); break;
+    case PAGE_PERSON: life_person_build(context, app->page_box); break;
+    case PAGE_SCORES: life_scores_build(context, app->page_box); break;
+    case PAGE_GRAPH: life_graph_build(context, app->page_box); break;
     case PAGE_ROOM: life_room_build(context, app->page_box); break;
     case PAGE_ROOM_CODE: life_code_build(context, app->page_box); break;
     case PAGE_MINE: life_mine_build(context, app->page_box); break;
@@ -1575,6 +1597,8 @@ static void life_knob(ar_app_context_t *context, int detents)
     case PAGE_LEAVE:
     case PAGE_ROOM:
     case PAGE_ROOM_CODE:
+    case PAGE_PERSON:
+    case PAGE_GRAPH:
     case PAGE_STATS: break;
     case PAGE_SEATING: turn_seats(context, detents); break;
     case PAGE_ATTACK:
@@ -1597,6 +1621,8 @@ static void life_knob(ar_app_context_t *context, int detents)
     case PAGE_RULES: life_rules_knob(context, detents); break;
     case PAGE_ADJUST: life_turn_value(context, app->adjusted, detents); break;
     case PAGE_DECKS:
+    case PAGE_PEOPLE:
+    case PAGE_SCORES:
     case PAGE_MENU:
     case PAGE_PAST:
     case PAGE_HISTORY: app->focus = ar_ui_list_knob(app->list, app->focus, detents); break;
@@ -1633,6 +1659,7 @@ static bool life_create(ar_app_context_t *context)
             memset(&app->times, 0, sizeof(app->times));
             app->times.total = (uint32_t)LV_MAX(ar_app_load(context, KEY_CLOCK, 0), 0);
         }
+        life_graph_load(context);
     } else {
         memset(now, 0, sizeof(*now));
     }
@@ -1645,7 +1672,7 @@ const ar_app_t app_life = {
     .manifest = {
         .id = "com.arrudeia.life",
         .name = "Vida",
-        .version = "0.11.0",
+        .version = "0.12.1",
         .icon = AR_ICON_HEART,
         .color = AR_COLOR_RED,
         .permissions = AR_PERMISSION_STORAGE | AR_PERMISSION_ROOM,

@@ -33,6 +33,9 @@
 #define ARROW_RADIUS 167
 #define ARROW_PAIR_Y 22  /* with two per side, between the name and the + */
 #define ARROW_REACH 30   /* a finger this near means the arrow */
+#define ARROW_CORNER 37  /* degrees to the left of who reads, when its place is taken */
+#define ARROW_CORNER_REACH 26
+#define ARROW_CORNER_FROM 148  /* nearer to the centre is the "-", often tapped fast */
 #define MARKS_END 156    /* what is nearer to the centre belongs to the marks */
 #define TAP_NUMBER 30    /* half of the area that belongs to the number */
 #define TAP_AROUND 8     /* a finger this near to the marks still hits them */
@@ -103,11 +106,17 @@ static int note_inwards(life_places_t places, int player)
     return (life_spot(places, player).x < 0) == (life_facing(places, player) == 0) ? 14 : -14;
 }
 
-static spot_t arrow_spot(life_places_t places, int player)
+static int arrow_angle(const life_app_t *app, int player)
 {
+    return slice_center(life_places(app), player) + (app->seat_corner[player] ? ARROW_CORNER : 0);
+}
+
+static spot_t arrow_spot(const life_app_t *app, int player)
+{
+    const life_places_t places = life_places(app);
     spot_t number = life_spot(places, player);
 
-    if (places.players != 4 || !places.pairs) return along(slice_center(places, player), ARROW_RADIUS);
+    if (places.players != 4 || !places.pairs) return along(arrow_angle(app, player), ARROW_RADIUS);
     return (spot_t){number.x < 0 ? -ARROW_RADIUS : ARROW_RADIUS, number.y < 0 ? -ARROW_PAIR_Y : ARROW_PAIR_Y};
 }
 
@@ -206,9 +215,8 @@ static void on_draw(lv_event_t *event)
     edge.width = 3;
     edge.round_start = edge.round_end = true;
     for (int i = 0; i < places.players; i++) {
-        spot_t arrow = arrow_spot(places, i);
-        int face = life_facing(places, i);
-        if (app->seat_changes[i]) continue;
+        spot_t arrow = arrow_spot(app, i);
+        int face = life_facing(places, i) + (app->seat_corner[i] ? ARROW_CORNER : 0);
         for (int side = -1; side <= 1; side += 2) {
             edge.p1 = on_display(&area, beside(arrow, face, 0, -5));
             edge.p2 = on_display(&area, beside(arrow, face, side * 9, 4));
@@ -260,9 +268,11 @@ void life_table_refresh(life_app_t *app)
             lv_obj_set_style_text_color(app->seat_life[i], lv_color_hex(look == LOOK_OUT ? AR_COLOR_DISABLED : AR_COLOR_TEXT), 0);
             lv_obj_invalidate(app->table);
         }
-        bool changes = change != 0 && !(now->players == 4 && now->pairs);
-        if (changes != app->seat_changes[i]) {
-            app->seat_changes[i] = changes;
+        life_what_t mark;
+        /* With two per side the arrow has a place of its own. */
+        bool corner = !(now->players == 4 && now->pairs) && (change != 0 || life_shown_marks(app, i, &mark, 1) > 0);
+        if (corner != app->seat_corner[i]) {
+            app->seat_corner[i] = corner;
             lv_obj_invalidate(app->table);
         }
         life_set_number(app->seat_life[i], now->life[i]);
@@ -312,13 +322,17 @@ static place_t place_at(const life_app_t *app, int player, spot_t point)
 {
     const life_places_t places = life_places(app);
     spot_t number = life_spot(places, player);
-    spot_t arrow = arrow_spot(places, player);
+    spot_t arrow = arrow_spot(app, player);
     spot_t right = along(life_facing(places, player), 100);
     int side = ((point.x - number.x) * right.x + (point.y - number.y) * right.y) / 100;
     spot_t below = along(life_facing(places, player) + 90, 100);
     int down = ((point.x - number.x) * below.x + (point.y - number.y) * below.y) / 100;
     int dx = point.x - arrow.x, dy = point.y - arrow.y;
-    bool at_edge = point.x * point.x + point.y * point.y >= MARKS_END * MARKS_END;
+    int away = point.x * point.x + point.y * point.y;
+    bool at_edge = away >= MARKS_END * MARKS_END;
+    bool corner = app->seat_corner[player];
+    int arrow_reach = corner ? ARROW_CORNER_REACH : ARROW_REACH;
+    bool on_arrow = dx * dx + dy * dy < arrow_reach * arrow_reach && (!corner || away >= ARROW_CORNER_FROM * ARROW_CORNER_FROM);
     life_what_t mark;
     /* What is beside the marks belongs to - and +. */
     int reach = LV_MAX(lv_obj_get_width(app->seat_note[player]) / 2 + TAP_AROUND, TAP_NUMBER);
@@ -328,7 +342,7 @@ static place_t place_at(const life_app_t *app, int player, spot_t point)
     if (on_note && life_move_change(app, player) != 0) return ON_CHANGE;
     if (on_note && !at_edge && app->begins_left_ms > 0) return ON_PLAYER;
     if (on_marks && !at_edge) return ON_MARKS;
-    if (dx * dx + dy * dy < ARROW_REACH * ARROW_REACH) return ON_ARROW;
+    if (on_arrow) return ON_ARROW;
     if (on_marks) return ON_MARKS;
     if (held_at(app, player, point) != LIFE_TOTAL) return ON_PLAYER;
     if (side < -TAP_NUMBER) return ON_MINUS;
@@ -619,7 +633,7 @@ void life_table_build(ar_app_context_t *context, lv_obj_t *box)
         int step = pairs ? PAIR_STEP_X : STEP_X;
         int inwards = note_inwards(places, i);
         app->seat_look[i] = LOOK_NORMAL;
-        app->seat_changes[i] = false;
+        app->seat_corner[i] = false;
         app->seat_life[i] = add_label(app->table, "", &ar_font_44, beside(number, face, 0, NUMBER_Y), face);
         app->seat_note[i] = add_label(app->table, "", &ar_font_16, beside(number, face, inwards, NOTE_Y), face);
         add_label(app->table, life_seat_short(app, i), &ar_font_16, beside(number, face, inwards, NAME_Y), face);

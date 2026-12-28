@@ -17,7 +17,7 @@ enum { LIFE_SOLO, LIFE_SHARED, LIFE_EACH };
 typedef enum {
     PAGE_TABLE, PAGE_PLAYER, PAGE_COUNTERS, PAGE_MARKS, PAGE_SEAT, PAGE_TEXT, PAGE_DECKS, PAGE_DECK, PAGE_ATTACK,
     PAGE_MANA, PAGE_MENU, PAGE_HISTORY, PAGE_STATS, PAGE_MODE, PAGE_NEW, PAGE_SEATING, PAGE_LEAVE, PAGE_DICE,
-    PAGE_OVER, PAGE_PAST, PAGE_EXACT, PAGE_RULES, PAGE_ADJUST,
+    PAGE_OVER, PAGE_PAST, PAGE_EXACT, PAGE_RULES, PAGE_ADJUST, PAGE_PEOPLE, PAGE_PERSON, PAGE_SCORES, PAGE_GRAPH,
     PAGE_ROOM, PAGE_ROOM_CODE, PAGE_MINE,  /* one device for each player */
 } life_page_t;
 
@@ -45,6 +45,39 @@ typedef struct {
     char commander[LIFE_COMMANDER_NAME_MAX + 1];
     char partner[LIFE_COMMANDER_NAME_MAX + 1];
 } life_deck_t;
+
+/* Someone who plays often. Free while there is no name, which is under the
+ * same rule as the ones of the seats. */
+#define LIFE_PEOPLE_MAX 12
+typedef struct {
+    uint16_t games;
+    uint16_t wins;
+    uint8_t streak;       /* wins in a row until now */
+    uint8_t best_streak;
+    uint8_t color;
+    uint8_t deck;         /* the last one + 1, or 0 */
+    char name[LIFE_NAME_MAX + 1];
+    uint8_t unused;
+} life_person_t;
+typedef struct {
+    uint8_t version;
+    uint8_t unused;
+    life_person_t one[LIFE_PEOPLE_MAX];
+} life_people_t;
+typedef struct {
+    uint16_t games;
+    uint16_t wins;
+} life_tally_t;
+
+/* The life of everyone, every step seconds. */
+#define LIFE_GRAPH_MAX 60
+typedef struct {
+    uint8_t version;
+    uint8_t count;
+    uint16_t step;
+    uint32_t from;  /* seconds of the game at the first point */
+    uint8_t life[LIFE_GRAPH_MAX][LIFE_PLAYERS_MAX];
+} life_graph_t;
 
 /* Seconds of this game while the app is open. */
 typedef struct {
@@ -116,6 +149,24 @@ typedef struct {
     life_seats_t seats;
     life_deck_t decks[LIFE_DECKS_MAX];
     uint8_t seat_deck[LIFE_PLAYERS_MAX];  /* deck + 1, or 0 */
+    life_people_t people;
+    uint8_t seat_person[LIFE_PLAYERS_MAX];  /* person + 1, or 0 */
+    life_tally_t deck_tally[LIFE_DECKS_MAX];
+    int person;              /* the one in the page */
+    life_page_t person_back;
+    char person_name[LIFE_NAME_MAX + 1];  /* before it was edited */
+    /* As it was before the last game was counted: undoing the game that came
+     * after it and ending it again must not count it twice. */
+    struct {
+        uint8_t id;  /* what that game carries in recorded, or 0 */
+        int place;
+        uint32_t number;
+        life_people_t people;
+        life_tally_t deck_tally[LIFE_DECKS_MAX];
+    } counted;
+    life_graph_t graph;
+    lv_point_precise_t graph_points[LIFE_PLAYERS_MAX][LIFE_GRAPH_MAX + 1];
+    life_page_t graph_back;
     bool face_players;   /* the pages of a player are turned to that player */
     bool one_life;       /* the table shows only the life of whose turn it is */
     int seats_turned;    /* how many places everyone moved, clockwise */
@@ -184,7 +235,7 @@ typedef struct {
     lv_obj_t *hub_turn;
     lv_obj_t *hub_clock;
     uint8_t seat_look[LIFE_PLAYERS_MAX];
-    bool seat_changes[LIFE_PLAYERS_MAX];  /* the change is written where the arrow is */
+    bool seat_corner[LIFE_PLAYERS_MAX];  /* the arrow left its place to the marks or to the change */
     lv_point_t pressed_at;
     int drag_to;         /* player under the finger, LIFE_PLAYERS_MAX for all, or LIFE_NOBODY */
     bool dragging;
@@ -220,6 +271,7 @@ typedef struct {
 extern const uint32_t life_palette[LIFE_COLOR_COUNT];
 lv_color_t life_seat_color(const life_app_t *app, int player);  /* under white text */
 lv_color_t life_text_color(const life_app_t *app, int player);  /* the same, on black */
+lv_color_t life_color_on_black(int color);
 /* The name, or "J1" and "Jogador 1". */
 const char *life_seat_short(const life_app_t *app, int player);
 const char *life_seat_long(const life_app_t *app, int player);
@@ -256,7 +308,28 @@ void life_end_work(ar_app_context_t *context, int passed_ms);
 void life_over_build(ar_app_context_t *context, lv_obj_t *box, lv_event_cb_t on_back, lv_event_cb_t on_again);
 void life_over_refresh(life_app_t *app);
 void life_over_knob(life_app_t *app, int detents);
+/* Takes this name out of the last games. */
+void life_records_forget(ar_app_context_t *context, const char *name);
 void life_past_build(ar_app_context_t *context, lv_obj_t *box);
+
+/* Who plays often, and their results. */
+void life_people_load(ar_app_context_t *context);  /* after the seats */
+void life_seat_people_save(ar_app_context_t *context);
+void life_person_keep(ar_app_context_t *context, int player);  /* the colour and the deck of this seat are now of its person */
+void life_people_count(ar_app_context_t *context, int winner);
+void life_people_forget_deck(ar_app_context_t *context, int deck);
+void life_person_typed(ar_app_context_t *context);
+life_page_t life_person_named(ar_app_context_t *context);  /* the typing ended; returns where to go */
+void life_people_build(ar_app_context_t *context, lv_obj_t *box);
+void life_person_build(ar_app_context_t *context, lv_obj_t *box);
+void life_scores_build(ar_app_context_t *context, lv_obj_t *box);
+
+/* The life during the game. */
+void life_graph_restart(life_app_t *app);
+void life_graph_load(ar_app_context_t *context);  /* after the times */
+void life_graph_second(ar_app_context_t *context);
+void life_open_graph(lv_event_t *event);
+void life_graph_build(ar_app_context_t *context, lv_obj_t *box);
 
 /* The clock, the match and the house rules. */
 void life_setup_load(ar_app_context_t *context);
@@ -322,6 +395,13 @@ bool life_seats_valid(const life_seats_t *seats);
 void life_seats_load(ar_app_context_t *context);
 /* What to call the deck and the commander, or NULL when there is none. */
 const char *life_deck_of(const life_app_t *app, int player);
+const char *life_deck_title(const life_deck_t *deck);
+void life_seats_save(ar_app_context_t *context);
+/* Whoever had this colour gets the one player had. */
+void life_take_color(life_app_t *app, int player, int color);
+/* A row that carries value, with a mark when it is the one in use. */
+lv_obj_t *life_add_choice_row(ar_app_context_t *context, const char *text, int value, bool chosen, lv_event_cb_t on_clicked);
+void life_open_text(ar_app_context_t *context, char *text, int most, const char *hint);
 const char *life_commander_of(const life_app_t *app, int player);
 void life_set_color(ar_app_context_t *context, int color);
 void life_seat_build(ar_app_context_t *context, lv_obj_t *box);
